@@ -120,6 +120,30 @@ _CODE_OR_BRACKET = re.compile(r"```.*?```|`[^`\n]*`|\[([^\[\]\n]+)\](?!\()", re.
 _LOOKS_LIKE_REF = re.compile(r"\b(?:PR|issue|discussion)#\d+|\b(?:release|commit):\S|\.\w+(?::|#L)\d+", re.IGNORECASE)
 
 
+_BARE_LINES = re.compile(r"\d+(?:-\d+)?")
+
+
+def _expand_shorthand(items: list[str], citations: list[str]) -> list[str]:
+    """Give line numbers written without a path the path they stand for.
+
+    "[a.py:3-9, 20-25]" repeats the path before it; "[20-25]" names the one citation with those lines.
+    A plain number that indexes `citations` stays a marker.
+    """
+    expanded, path = [], None
+    for item in items:
+        if not _BARE_LINES.fullmatch(item):
+            match = _RANGE_REF.match(normalise_ref(item))
+            path = match["path"] if match else None
+        elif not (item.isdigit() and 1 <= int(item) <= len(citations)):
+            same_lines = {normalise_ref(c) for c in citations if normalise_ref(c).endswith(f":{item}")}
+            if path:
+                item = f"{path}:{item}"
+            elif "-" in item and len(same_lines) == 1:
+                item = same_lines.pop()
+        expanded.append(item)
+    return expanded
+
+
 def number_inline_refs(answer: Answer, evidence: dict[str, Evidence]) -> Answer:
     """Rewrite inline refs as [n] markers, adding them to `citations`.
 
@@ -133,7 +157,7 @@ def number_inline_refs(answer: Answer, evidence: dict[str, Evidence]) -> Answer:
     def renumber(match: re.Match) -> str:
         if match[1] is None:  # code
             return match[0]
-        items = [item.strip() for item in re.split(r"[,;]", match[1])]
+        items = _expand_shorthand([item.strip() for item in re.split(r"[,;]", match[1])], answer.citations)
         found = [None if item.isdigit() else resolve_citation(item, evidence) for item in items]
         if not all(item.isdigit() or hit for item, hit in zip(items, found)):
             return match[0]

@@ -71,6 +71,25 @@ def test_inline_refs_become_numbered_markers():
     assert numbered.citations == ["issue#5", "PR#7", "a/b.py:12-13"]
 
 
+def test_line_numbers_without_a_path_are_resolved_when_unambiguous():
+    evidence = {"a/b.py:10-40": Evidence("a/b.py:10-40", "code", "text", "a/b.py", 10, 40),
+                "c.py:10-40": Evidence("c.py:10-40", "code", "text", "c.py", 10, 40)}
+    answer = Answer(abstained=False, citations=["a/b.py:12-13", "c.py:30-31"],
+                    answer="One [12-13, 30-31]. Two [a/b.py:12-13, 20-21, 25]. Three [1, 2].")
+    numbered = grounding.number_inline_refs(answer, evidence)
+    assert numbered.answer == "One [1][2]. Two [1][3][4]. Three [1][2]."
+    assert numbered.citations == ["a/b.py:12-13", "c.py:30-31", "a/b.py:20-21", "a/b.py:25-25"]
+
+
+def test_line_numbers_without_a_path_are_not_guessed():
+    evidence = {"a.py:10-40": Evidence("a.py:10-40", "code", "text", "a.py", 10, 40),
+                "c.py:10-40": Evidence("c.py:10-40", "code", "text", "c.py", 10, 40)}
+    answer = Answer(abstained=False, citations=["a.py:12-13", "c.py:12-13"],
+                    answer="Both files have it [12-13]. Unseen lines [a.py:12-13, 90-95]. Unknown [77-78].")
+    assert grounding.number_inline_refs(answer, evidence).answer == answer.answer
+    assert grounding.validate_answer(answer, evidence)
+
+
 def test_an_inline_ref_that_was_never_shown_is_not_a_citation():
     evidence = {"issue#5": Evidence("issue#5", "issue", "text")}
     answer = Answer(abstained=False, citations=["issue#5"],
