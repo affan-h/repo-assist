@@ -46,7 +46,7 @@ default, or uses Qdrant if you point it at a server (docker-compose does).
 over the same index (+19 points, 95% CI +3 to +35). Read that with its caveats: the questions were drafted by an AI
 assistant and not reviewed by a person, one label was corrected after the run (+14 points, CI −4 to +30, without the
 correction), and the gain isn't uniform: the baseline was ahead on httpx. That split is now retired. A new one, on
-three unseen repositories, is written and waiting for human review. [Details](#evaluation).
+three unseen repositories, is approved and frozen but has not been run yet. [Details](#evaluation).
 
 ## How it works
 
@@ -163,7 +163,7 @@ that is mitigation, not a guarantee.
 |---|---|---|
 | `dev` | 56 on httpx (Python) and got (TypeScript) | Used while building the system |
 | `test1` | 37 on httpx, got and chi (Go), 25 of them "why" questions | Held out for one run in October 2026. Its failures have since been read and acted on, so it now counts as development data |
-| `test2` | 39 on argparse (C++), Roda (Ruby) and Clikt (Kotlin), 9 of them unanswerable | **Not run.** `run_eval.py` refuses to until a person has approved every question |
+| `test2` | 39 on argparse (C++), Roda (Ruby) and Clikt (Kotlin), 9 of them unanswerable | **Not run yet.** AI-drafted; approved by the author on 2026-12-28, before any run, from a sheet of source excerpts |
 
 **The questions, reference answers and key facts were drafted by an AI assistant** from the pinned sources. "Why"
 candidates were mined without an LLM (`evals/mine_rationale.py`) from sentences in which maintainers state reasons.
