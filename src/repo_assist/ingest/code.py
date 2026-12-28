@@ -43,7 +43,7 @@ _SPECS: dict[str, dict[str, str]] = {
              "record_declaration": "class", "method_declaration": "method", "constructor_declaration": "method"},
     "kotlin": {"class_declaration": "class", "object_declaration": "class", "function_declaration": "function"},
     "rust": {"function_item": "function", "struct_item": "type", "enum_item": "enum", "trait_item": "trait",
-             "impl_item": "impl", "mod_item": "module"},
+             "impl_item": "impl", "mod_item": "module", "macro_definition": "macro"},
     "c": _C,
     "cpp": {**_C, "class_specifier": "class", "namespace_definition": "module"},
     "csharp": {"class_declaration": "class", "interface_declaration": "interface", "struct_declaration": "type",
@@ -51,15 +51,17 @@ _SPECS: dict[str, dict[str, str]] = {
                "constructor_declaration": "method", "namespace_declaration": "module"},
     "ruby": {"class": "class", "module": "module", "method": "method", "singleton_method": "method"},
     "php": {"class_declaration": "class", "interface_declaration": "interface", "trait_declaration": "trait",
-            "function_definition": "function", "method_declaration": "method"},
-    "swift": {"class_declaration": "class", "protocol_declaration": "interface", "function_declaration": "function"},
+            "enum_declaration": "enum", "function_definition": "function", "method_declaration": "method"},
+    "swift": {"class_declaration": "class", "protocol_declaration": "interface", "function_declaration": "function",
+              "init_declaration": "function"},
     "scala": {"class_definition": "class", "object_definition": "class", "trait_definition": "trait",
-              "function_definition": "function"},
+              "enum_definition": "enum", "function_definition": "function"},
 }
-SYMBOL_LANGUAGES = sorted(_SPECS)
+SYMBOL_LANGUAGES = sorted(_SPECS)  # grammar names: TypeScript has two ("typescript" and "tsx")
 _CONTAINERS = {"class", "interface", "module", "impl", "trait", "enum"}
 _NEEDS_BODY = {"struct_specifier", "enum_specifier", "union_specifier", "class_specifier"}  # C/C++ type uses
 _FUNCTION_VALUES = {"arrow_function", "function_expression", "function"}
+_FUNCTION_FIELDS = {"field_definition", "public_field_definition"}  # JS/TS: class A { run = () => {...} }
 _NAME_TYPES = {"identifier", "type_identifier", "field_identifier", "property_identifier", "constant", "name",
                "simple_identifier", "qualified_identifier", "destructor_name", "operator_name"}
 _CALLS = {"call", "call_expression", "new_expression", "method_invocation", "invocation_expression",
@@ -158,6 +160,8 @@ def _name_of(node: Node) -> str | None:
     if node.type == "impl_item":  # Rust: `impl Foo` / `impl Trait for Foo` -> members are Foo.*
         target = node.child_by_field_name("type")
         return _text(target) if target is not None else None
+    if node.type == "init_declaration":  # Swift initialisers have no name node
+        return "init"
     named = node.child_by_field_name("name")
     if named is not None:
         return _text(named)
@@ -169,8 +173,19 @@ def _name_of(node: Node) -> str | None:
     return next((_text(c) for c in node.named_children if c.type in _NAME_TYPES), None)
 
 
+_GO_RECEIVER = re.compile(r"([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\)?$")  # Go: (s *Server), (g *Group[T]); Kotlin: String
+_ASSIGNED_PREFIX = re.compile(r"^(?:module\.)?exports\.")
+_DOTTED_NAME = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
+
+
 def _definition_of(node: Node, spec: dict[str, str]) -> tuple[str, str, str] | None:
     """Return (kind, name, prefix_override) if `node` defines a named symbol."""
+    if node.type == "type_definition" and "struct_specifier" in spec:  # C: typedef struct {...} Point;
+        inner, alias = node.child_by_field_name("type"), node.child_by_field_name("declarator")
+        if (inner is not None and alias is not None and inner.type in _NEEDS_BODY
+                and inner.child_by_field_name("body") is not None and inner.child_by_field_name("name") is None):
+            return spec.get(inner.type, "type"), _text(alias), ""
+        return None
     if node.type in spec:
         if node.type in _NEEDS_BODY and node.child_by_field_name("body") is None:
             return None  # `struct S x;` mentions a type, it doesn't define one
@@ -180,14 +195,30 @@ def _definition_of(node: Node, spec: dict[str, str]) -> tuple[str, str, str] | N
         prefix = ""
         receiver = node.child_by_field_name("receiver")  # Go: func (s *Server) Serve() -> Server.Serve
         if receiver is not None:
-            types = re.findall(r"[A-Za-z_]\w*", _text(receiver))
-            prefix = f"{types[-1]}." if types else ""
-        return spec[node.type], name, prefix
+            match = _GO_RECEIVER.search(_text(receiver))
+            prefix = f"{match.group(1)}." if match else ""
+        kind = spec[node.type]
+        if kind == "class":  # Kotlin interfaces/enums and Swift enums share the class node type
+            keywords = {c.type for c in node.children if not c.is_named}
+            kind = next((k for k in ("interface", "enum") if k in keywords), kind)
+        return kind, name, prefix
     if node.type == "variable_declarator":  # JS/TS: const handler = () => {...}
         value = node.child_by_field_name("value")
         name_node = node.child_by_field_name("name")
         if value is not None and value.type in _FUNCTION_VALUES and name_node is not None:
             return "function", _text(name_node), ""
+    if node.type in _FUNCTION_FIELDS:
+        value = node.child_by_field_name("value")
+        name_node = node.child_by_field_name("property") or node.child_by_field_name("name")
+        if value is not None and value.type in _FUNCTION_VALUES and name_node is not None:
+            return "function", _text(name_node), ""
+    if node.type == "assignment_expression":  # JS: exports.get = function..., Client.prototype.get = ...
+        left, value = node.child_by_field_name("left"), node.child_by_field_name("right")
+        if left is not None and value is not None and value.type in _FUNCTION_VALUES:
+            target = _ASSIGNED_PREFIX.sub("", _text(left)).replace(".prototype.", ".")
+            if _DOTTED_NAME.fullmatch(target):
+                prefix, _, name = target.rpartition(".")
+                return "function", name, f"{prefix}." if prefix else ""
     return None
 
 
@@ -306,6 +337,8 @@ def _callee_name(node: Node) -> str | None:
         target = node.child_by_field_name("name")
     for field in ("method", "function", "constructor", "type"):
         target = target or node.child_by_field_name(field)
+    if target is None and node.type == "call_expression" and node.named_children:
+        target = node.named_children[0]  # Kotlin and Swift grammars don't name the callee field
     if target is None:
         return None
     identifiers = _IDENTIFIER.findall(_GENERICS.sub("", _text(target)))
@@ -313,7 +346,8 @@ def _callee_name(node: Node) -> str | None:
 
 
 def _collect_calls(root: Node, path: str, defs: list[_Def]) -> list[CallSite]:
-    spans = sorted(_walk_defs(defs), key=lambda d: d.end - d.start)  # innermost first
+    # Innermost first; reversed so that on equal spans (one-line bodies) a member beats its container.
+    spans = sorted(reversed(list(_walk_defs(defs))), key=lambda d: d.end - d.start)
 
     def enclosing(line: int) -> str:
         for d in spans:

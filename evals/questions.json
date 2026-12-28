@@ -1,9 +1,12 @@
 {
-  "description": "Evaluation questions for repo-assist. `split`: `dev` questions were used while building the system (all 56 original questions, re-verified); `test` questions were written before the final system ran on them. Repos are pinned: encode/httpx@b5addb64f0161ff6bfe94c124ef76f6a1fba5254 sindresorhus/got@66ca4e025622e1dd71f4e4f13aa6e1b79d61b069 and go-chi/chi@v5.5.0 (3a33ba578e0dd93444e0ff386cc26e665d92e31e). Derived from the project's original 56-question set; every reference answer was re-verified against the pinned source, docs and GitHub history (see `verification`). gold_evidence uses file line ranges or history refs; a retrieved chunk counts if it overlaps.",
+  "description": "Evaluation questions for repo-assist, pinned to the commits in `pins`. Splits: `dev` (56) was used while building the system. `test1` (37) was held out for the October 2026 run; its failures have since been read and acted on, so it now counts as development data. `test2` (39) uses three repositories not used before (C++, Ruby, Kotlin); it has not been run, and run_eval.py refuses to until a person approves every question. Questions, reference answers and key facts were drafted by an AI assistant from the pinned sources; `verification` records the source it checked. Human review is recorded in evals/reviews/ and nowhere else. gold_evidence uses file line ranges or history refs; a retrieved chunk counts if it overlaps.",
   "pins": {
     "httpx": "b5addb64f0161ff6bfe94c124ef76f6a1fba5254",
     "got": "66ca4e025622e1dd71f4e4f13aa6e1b79d61b069",
-    "chi": "3a33ba578e0dd93444e0ff386cc26e665d92e31e"
+    "chi": "3a33ba578e0dd93444e0ff386cc26e665d92e31e",
+    "argparse": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+    "roda": "b102e9ac646a49c47eb99c8774ad3c261d1589ec",
+    "clikt": "2abee8970c351100a07a7ea5f627fda56088b115"
   },
   "questions": [
     {
@@ -1089,7 +1092,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does got v14 require Node.js 20 instead of targeting the oldest active Node.js LTS (Node.js 18)?",
       "reference_answer": "The v14.0.0 release notes say the maintainer normally targets the oldest active LTS, but got is the exception because the HTTP part of Node.js is consistently buggy and there is no time to work around issues in older Node.js releases; users needing Node.js 18 should stay on Got v13.",
       "key_facts": [
@@ -1107,7 +1110,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did got v10 replace the `baseUrl` option with `prefixUrl`?",
       "reference_answer": "The v10.0.0 release notes say it was renamed to make it clear that it doesn't do any URL resolution; it was also made stricter to reduce ambiguity (the url argument cannot start with a slash when prefixUrl is used).",
       "key_facts": [
@@ -1124,7 +1127,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did got v10 stop automatically using the POST method when a `body` is specified?",
       "reference_answer": "The v10.0.0 release notes: 'We're trying to reduce the amount of magic behavior.' Users now call got.post(...) explicitly.",
       "key_facts": [
@@ -1141,7 +1144,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why was got's `stream` option renamed to `isStream` in v10?",
       "reference_answer": "Per the v10.0.0 release notes, to make it clearer that it's a boolean and that it doesn't expect a stream to be passed in.",
       "key_facts": [
@@ -1158,7 +1161,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did got v10 stop including its version number in the default `user-agent` header?",
       "reference_answer": "The v10.0.0 release notes say importing package.json to get the version caused a lot of problems, and users should ideally set their own user-agent header anyway.",
       "key_facts": [
@@ -1175,7 +1178,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did got v10 replace `{encoding: null}` with `{responseType: 'buffer'}` for getting a Buffer?",
       "reference_answer": "The v10.0.0 release notes say passing {encoding: null} to get a Buffer was confusing, so responseType: 'buffer' is used instead.",
       "key_facts": [
@@ -1192,7 +1195,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did got v10 drop support for Node.js 8 and require Node.js 10?",
       "reference_answer": "The v10.0.0 release notes say it was so that got can use stream.pipeline for more reliable stream handling, and Node.js 8 was going out of LTS at the end of that month anyway.",
       "key_facts": [
@@ -1209,7 +1212,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did got v10 remove support for protocol-less URLs like `got('sindresorhus.com')`?",
       "reference_answer": "The v10.0.0 release notes: to reduce ambiguity, since it was not clear from just reading the code what protocol it would default to.",
       "key_facts": [
@@ -1226,7 +1229,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "When got first added its `json` option (PR #45), why did it ignore the response's `Content-Type` header, and why was request serialization deliberately left out of the option?",
       "reference_answer": "PR #45 says the option ignores Content-Type because servers often don't set it, and the author intentionally left serialization out because it would block the use case of parsing a JSON response while sending a stream, buffer or string body (a string could be sent as-is or stringified).",
       "key_facts": [
@@ -1243,7 +1246,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why is got's HTTPS options namespace called `https` rather than `httpsOptions`, given that there is an option called `cacheOptions`?",
       "reference_answer": "In PR #1795 the maintainer explains `cacheOptions` is only named that way because `cache` is already used for passing a cache adapter; `httpsOptions` adds no clarity over `https`, which is just a namespace for related options, like `retry` (not `retryOptions`).",
       "key_facts": [
@@ -1260,7 +1263,7 @@
       "repo": "got",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does got's stream documentation add `new stream.PassThrough()` at the end of a pipeline when POSTing with `got.stream.post`?",
       "reference_answer": "documentation/3-streams.md says the PassThrough is required to catch read errors: without it, pipeline would only check errors when writing because there would be no stream to pipe the response to.",
       "key_facts": [
@@ -1277,7 +1280,7 @@
       "repo": "got",
       "category": "unanswerable",
       "expected": "abstain",
-      "split": "test",
+      "split": "test1",
       "question": "Why does got's `retry.backoffLimit` default to `Number.POSITIVE_INFINITY`?",
       "reference_answer": "No source states a reason for the infinite default. Issue #1599 requested an optional upper limit on backoff and backoffLimit was added later (commit 41c4136632), but neither explains the choice of an unlimited default.",
       "key_facts": [
@@ -1291,7 +1294,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did httpx deprecate setting cookies per request on a client (e.g. `client.post(..., cookies=...)`)?",
       "reference_answer": "The compatibility guide and PR #1574 say httpx prefers enforcing a stricter API because it provides clearer expectations around cookie persistence, particularly when redirects occur; cookies should be set on the client instead.",
       "key_facts": [
@@ -1311,7 +1314,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did httpx swap the order in which it handles authentication and redirects?",
       "reference_answer": "PR #1267 says it was needed because `request` event hooks should be triggered after any initial authentication is applied, but should not re-occur after redirects; the flow becomes create request -> apply auth -> follow redirects -> send.",
       "key_facts": [
@@ -1329,7 +1332,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why do httpx multipart uploads of files whose length can't be determined use chunked transfer encoding?",
       "reference_answer": "The 0.23.2 CHANGELOG says this avoids loading the entire file into memory in order to determine the Content-Length.",
       "key_facts": [
@@ -1345,7 +1348,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does httpx's `Response.is_redirect` return True for all 3xx responses, even ones without a valid `Location`?",
       "reference_answer": "The 0.20.0 CHANGELOG says it was done to allow a consistent set of properties across the HTTP status code types (is_informational, is_success, is_redirect, ...); `response.has_redirect_location` identifies properly formed redirects.",
       "key_facts": [
@@ -1362,7 +1365,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does httpx use a separate `content=` parameter for uploading raw text or bytes instead of `data=` as in Requests?",
       "reference_answer": "docs/compatibility.md says httpx prefers `content` for raw text/binary uploads in order to better separate that usage from uploading form data with `data=`.",
       "key_facts": [
@@ -1379,7 +1382,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why are httpx's custom authentication classes designed not to perform any I/O?",
       "reference_answer": "docs/advanced/authentication.md says custom auth classes are designed not to perform I/O so that they can be used with both sync and async client instances.",
       "key_facts": [
@@ -1395,7 +1398,7 @@
       "repo": "httpx",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why do the httpx docs warn against creating `AsyncClient` instances inside a hot loop (e.g. `async with httpx.AsyncClient()` per request)?",
       "reference_answer": "docs/async.md says that to get the most benefit from connection pooling you should not instantiate multiple client instances; use a single scoped client passed around, or a single global client.",
       "key_facts": [
@@ -1412,7 +1415,7 @@
       "repo": "httpx",
       "category": "unanswerable",
       "expected": "abstain",
-      "split": "test",
+      "split": "test1",
       "question": "Why does httpx default `max_redirects` to 20?",
       "reference_answer": "No documented rationale for the value 20 exists in the docs, CHANGELOG or history.",
       "key_facts": [
@@ -1426,7 +1429,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why weren't the `Limit`/`LimitIP` rate-limiting middlewares from PR #514 merged into chi's core?",
       "reference_answer": "The maintainer said he couldn't merge it into go-chi directly because he has a design goal of not having any external dependencies inside the go-chi core; it went to a separate repository (go-chi/httprate) instead.",
       "key_facts": [
@@ -1443,7 +1446,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does chi's Throttle middleware respond with HTTP 429 rather than 503 by default?",
       "reference_answer": "PR #528 argues 429 Too Many Requests matches what happened better than Service Unavailable: the service is technically still available, the client just sent too many requests (4xx = client fault, 5xx = server). The current code defaults the status to http.StatusTooManyRequests (configurable via ThrottleOpts.StatusCode).",
       "key_facts": [
@@ -1461,7 +1464,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does chi's NoCache middleware include `no-transform` in its Cache-Control header?",
       "reference_answer": "PR #369 cites MDN: no-transform forbids proxies from transforming the resource (e.g. a non-transparent proxy converting image formats to save cache space or bandwidth) and from modifying Content-Encoding/Range/Type.",
       "key_facts": [
@@ -1478,7 +1481,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why did chi release v5 with the `/v5` import path instead of continuing the v1.5.x line?",
       "reference_answer": "The CHANGELOG says chi v1.5.x 'did not work out as planned, as the Go tooling is too powerful and chi's adoption is too wide', so the responsible thing was to release v5 adopting Go's semantic import versioning (github.com/go-chi/chi/v5).",
       "key_facts": [
@@ -1495,7 +1498,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why does chi's throttle middleware explicitly stop its backlog timer?",
       "reference_answer": "PR #455 says the timer was not released until it reached the timeout, which could cause high CPU usage and keep the GC from reclaiming the Timer; the code now calls timer.Stop().",
       "key_facts": [
@@ -1513,7 +1516,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why doesn't chi's core support named routes (for reverse URL lookups)?",
       "reference_answer": "In issue #43 the maintainer says named routes are not the concern of core chi; they would need a router enhancer outside the core library, which is possible because chi.Router is an interface you can wrap.",
       "key_facts": [
@@ -1530,7 +1533,7 @@
       "repo": "chi",
       "category": "why",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Why is the router library called \"chi\"?",
       "reference_answer": "In issue #199 the author (@pkieltyka) says he chose the word `chi` as \"a flow of energy at balance\", from the word \"qi\" of Chinese culture (pronounced ch-ee).",
       "key_facts": [
@@ -1540,14 +1543,18 @@
       "gold_evidence": [
         "issue#199"
       ],
-      "verification": "issue#199 ('Chi pronunciation?'), maintainer comment. Originally labelled unanswerable (cU1); relabelled after the test run, when the agent cited this thread. The label was wrong, not the system."
+      "verification": "issue#199 ('Chi pronunciation?'), maintainer comment. Originally labelled unanswerable (cU1); relabelled after the test run, when the agent cited this thread. The label was wrong, not the system.",
+      "relabelled_after_run": {
+        "expected": "abstain",
+        "reason": "Labelled unanswerable (cU1) until the agent cited issue#199. Only the agent's disagreement prompted the check, so the report also gives results under the original label."
+      }
     },
     {
       "id": "cC1",
       "repo": "chi",
       "category": "what",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "What does `chi.URLParam(r, key)` return, and where does it get the value from?",
       "reference_answer": "It returns the URL parameter's value as a string (\"\" if absent). It calls URLParamFromCtx on the request context, which looks up chi's routing *Context via RouteContext (stored under RouteCtxKey) and calls Context.URLParam, which scans URLParams.Keys from the end and returns the matching value.",
       "key_facts": [
@@ -1570,7 +1577,7 @@
       "repo": "chi",
       "category": "how",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "What happens if you call `Mux.Use` to add middleware after routes have already been defined on that mux, and why?",
       "reference_answer": "It panics with \"chi: all middlewares must be defined before routes on a mux\". Defining the first route builds the mux's single handler (updateRouteHandler chains the middleware stack with routeHTTP), after which the stack can't change; use With()/Group() for additional middleware.",
       "key_facts": [
@@ -1589,7 +1596,7 @@
       "repo": "chi",
       "category": "how",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "How does `Mux.With` differ from `Mux.Use` in chi?",
       "reference_answer": "Use appends to the mux's own middleware stack (and must be called before routes). With returns a new inline Mux that shares the parent's routing tree and pool but has its own copy of the middleware list plus the new middlewares; routes registered on it get those middlewares chained onto just their handlers.",
       "key_facts": [
@@ -1608,7 +1615,7 @@
       "repo": "chi",
       "category": "how",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "How does chi's `Mount` make a sub-router see only the remaining part of the URL path?",
       "reference_answer": "Mount registers a mountHandler on pattern+\"*\" (and the pattern with/without trailing slash). When it runs, it sets rctx.RoutePath = mx.nextRoutePath(rctx), i.e. \"/\" plus the value of the trailing wildcard param, and clears that wildcard URLParam before calling the sub-handler, so the sub-router routes on the remaining path.",
       "key_facts": [
@@ -1627,7 +1634,7 @@
       "repo": "chi",
       "category": "what",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "What response does chi send by default when a route matches the path but not the request method?",
       "reference_answer": "routeHTTP calls the MethodNotAllowedHandler with the allowed methods; the default methodNotAllowedHandler sets an `Allow` header for each allowed method and responds 405 Method Not Allowed (a custom handler can be set with Mux.MethodNotAllowed).",
       "key_facts": [
@@ -1646,7 +1653,7 @@
       "repo": "chi",
       "category": "where",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Where does chi build a middleware chain, and in what order do the middlewares wrap the handler?",
       "reference_answer": "In chain.go: chain(middlewares, endpoint) wraps the endpoint with the last middleware first and iterates backwards, so the first middleware in the list is the outermost and runs first. Chain(...).Handler wraps this in a ChainHandler.",
       "key_facts": [
@@ -1667,7 +1674,7 @@
       "repo": "chi",
       "category": "what",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "What does chi's `middleware.Timeout` do when a request exceeds the timeout?",
       "reference_answer": "It wraps the request context with context.WithTimeout; after the next handler returns, if the context's error is DeadlineExceeded it writes 504 Gateway Timeout. Handlers must watch ctx.Done() themselves to stop work early.",
       "key_facts": [
@@ -1685,7 +1692,7 @@
       "repo": "chi",
       "category": "how",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "How does chi's `middleware.RealIP` decide which client IP to use?",
       "reference_answer": "realIP checks, in order, True-Client-IP, X-Real-IP, then the first entry of X-Forwarded-For; if the chosen value isn't a valid IP it returns \"\". RealIP sets r.RemoteAddr to the result when non-empty.",
       "key_facts": [
@@ -1703,7 +1710,7 @@
       "repo": "chi",
       "category": "topology",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "Trace the path of a request from `Mux.ServeHTTP` to the matched route handler in chi. Name each function and its file.",
       "reference_answer": "Mux.ServeHTTP (mux.go) gets a routing Context from the pool, stores it in the request context and calls mx.handler, which updateRouteHandler built as chain(mx.middlewares, routeHTTP) (chain.go). Mux.routeHTTP (mux.go) resolves the route path and method and calls mx.tree.FindRoute (tree.go), which uses node.findRoute to match and records URL params; routeHTTP then calls the returned handler's ServeHTTP (or the 404/405 handler).",
       "key_facts": [
@@ -1730,7 +1737,7 @@
       "repo": "chi",
       "category": "how",
       "expected": "answer",
-      "split": "test",
+      "split": "test1",
       "question": "How does chi's `middleware.Recoverer` handle a panic, and which panic does it deliberately not recover?",
       "reference_answer": "It recovers panics in a deferred function, logs them (via the request's log entry, or PrintPrettyStack) and writes 500 Internal Server Error unless the request is a Connection: Upgrade. It re-panics on http.ErrAbortHandler so the response to the client is aborted.",
       "key_facts": [
@@ -1742,6 +1749,654 @@
         "middleware/recoverer.go:22-45"
       ],
       "verification": "middleware/recoverer.go:22-45."
+    },
+    {
+      "id": "AP1",
+      "repo": "argparse",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why does this library terminate the whole program after printing `--help`, even though that skips destructors?",
+      "reference_answer": "In PR#251 the maintainer explains that it exits after help because Python's argparse does, and much of the API is modelled on it. They concede that skipping destructors is bad, but note that exit is a normal termination, unlike abort. Another contributor adds that exiting lets basic users avoid handling an exception for non-exceptional use, while advanced users can override the defaults.",
+      "key_facts": [
+        "It follows Python's argparse, which exits after printing help and on which the API is modelled",
+        "The maintainer acknowledges that not running destructors is a drawback (or: exit is a normal termination, unlike abort)"
+      ],
+      "gold_evidence": [
+        "PR#251"
+      ],
+      "verification": "Drafted by an AI assistant from PR#251.",
+      "split": "test2"
+    },
+    {
+      "id": "AP2",
+      "repo": "argparse",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why did the boolean members of `Argument` get changed to use one-bit bit fields correctly, and why are their defaults set in the constructor instead of at the declaration?",
+      "reference_answer": "Commit d845381028 says ': 1' was the intent, so that individual bits store each bool; the earlier form only worked because true != 0 and was likely to bite someone. Bit fields can't have default member initialisers until C++20, so the preferred defaults are set in the constructor.",
+      "key_facts": [
+        "The intent was a one-bit field per bool; the earlier code only worked because true != 0 and was likely to cause a bug",
+        "Default initialisers for bit fields aren't available until C++20, so defaults go in the constructor"
+      ],
+      "gold_evidence": [
+        "commit:d845381028"
+      ],
+      "verification": "Drafted by an AI assistant from commit:d845381028.",
+      "split": "test2"
+    },
+    {
+      "id": "AP3",
+      "repo": "argparse",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why is hiding a subcommand from help called \"suppress\" and not something like \"hide from help\"?",
+      "reference_answer": "In issue#258 a maintainer asked for set_hide_from_help to be renamed set_suppress because 'suppress' is the term Python's argparse uses, so the concept will be familiar to users.",
+      "key_facts": [
+        "'Suppress' is the terminology used in Python's argparse",
+        "It will therefore be familiar to users"
+      ],
+      "gold_evidence": [
+        "issue#258"
+      ],
+      "verification": "Drafted by an AI assistant from issue#258.",
+      "split": "test2"
+    },
+    {
+      "id": "AP4",
+      "repo": "argparse",
+      "category": "why",
+      "expected": "answer",
+      "question": "What problem was the `present()` accessor added to solve that giving the option a default value could not?",
+      "reference_answer": "Issue#66: without default_value, an optional argument's 'not presented' state couldn't be represented and reading it threw logic_error. A default isn't always possible, because the type may have no spare value: an empty string can be a valid argument. present<T>() returns std::optional<T> so absence is distinct.",
+      "key_facts": [
+        "There was no way to represent 'not presented': reading an absent option without a default threw a logic_error",
+        "Some types have no spare value usable as a default, e.g. an empty string may be valid input",
+        "present() returns std::optional so absence is distinguishable"
+      ],
+      "gold_evidence": [
+        "issue#66"
+      ],
+      "verification": "Drafted by an AI assistant from issue#66.",
+      "split": "test2"
+    },
+    {
+      "id": "AP5",
+      "repo": "argparse",
+      "category": "why",
+      "expected": "answer",
+      "question": "If an option's action returns a `std::vector<int>`, why can't it be read back with `get<std::vector<int>>()`?",
+      "reference_answer": "Issue#69: get treats std::vector as a container of the option's individual values, so it takes the element type to be int and tries to cast each stored value to int. The stored value is actually a std::vector<int>, so std::bad_any_cast is thrown.",
+      "key_facts": [
+        "get<std::vector<T>> is treated as the container case, collecting several values of type T",
+        "The stored value's real type is std::vector<int>, not int, so a bad_any_cast is thrown"
+      ],
+      "gold_evidence": [
+        "issue#69"
+      ],
+      "verification": "Drafted by an AI assistant from issue#69.",
+      "split": "test2"
+    },
+    {
+      "id": "AP6",
+      "repo": "argparse",
+      "category": "how",
+      "expected": "answer",
+      "question": "How does the parser treat a bare `--` on the command line?",
+      "reference_answer": "preprocess_arguments looks for a lone '--' if '-' is a legal prefix character and no argument is itself named '--'. It removes it from the list and records its index; parse_args_internal then treats everything from that index on as positional, even values that look like options.",
+      "key_facts": [
+        "Everything after it is treated as positional even if it looks like an option",
+        "The '--' itself is removed from the argument list",
+        "Only applies if '-' is a prefix character and no argument is named '--'"
+      ],
+      "gold_evidence": [
+        "include/argparse/argparse.hpp:2404-2424"
+      ],
+      "verification": "Drafted by an AI assistant from include/argparse/argparse.hpp:2404-2424.",
+      "split": "test2"
+    },
+    {
+      "id": "AP7",
+      "repo": "argparse",
+      "category": "how",
+      "expected": "answer",
+      "question": "What conditions must hold for `--name=value` to be split into an option and its value?",
+      "reference_answer": "In preprocess_arguments: the whole token must not itself be a defined argument name; it must start with the prefix characters (two of them, or one when '/' is a legal prefix); it must contain an assign character; and the part before the assign character must be a known argument. Otherwise it is passed through unchanged.",
+      "key_facts": [
+        "The full token isn't itself the name of a defined argument",
+        "It starts with the prefix characters (two, or one in Windows '/' style) and contains an assign character",
+        "The part before the assign character is a known argument name; otherwise the token is left unsplit"
+      ],
+      "gold_evidence": [
+        "include/argparse/argparse.hpp:2348-2402"
+      ],
+      "verification": "Drafted by an AI assistant from include/argparse/argparse.hpp:2348-2402.",
+      "split": "test2"
+    },
+    {
+      "id": "AP8",
+      "repo": "argparse",
+      "category": "what",
+      "expected": "answer",
+      "question": "What happens when an option that was not marked repeatable is given twice on the command line?",
+      "reference_answer": "It isn't an error: Argument::consume clears the previously stored values when a non-repeatable, already used argument is consumed again, so the last occurrence wins.",
+      "key_facts": [
+        "No error is raised",
+        "The previous value(s) are cleared, so the last occurrence wins"
+      ],
+      "gold_evidence": [
+        "include/argparse/argparse.hpp:1022-1031"
+      ],
+      "verification": "Drafted by an AI assistant from include/argparse/argparse.hpp:1022-1031.",
+      "split": "test2"
+    },
+    {
+      "id": "AP9",
+      "repo": "argparse",
+      "category": "what",
+      "expected": "answer",
+      "question": "If a user mistypes a subcommand name, what does the parser report?",
+      "reference_answer": "When the parser has subcommands and no positional arguments, parse_args_internal throws std::runtime_error: \"Failed to parse '<input>', did you mean '<closest>'\", using details::get_most_similar_string over the subparser names.",
+      "key_facts": [
+        "It throws a std::runtime_error saying it failed to parse the input",
+        "The message suggests the most similar subcommand name ('did you mean')"
+      ],
+      "gold_evidence": [
+        "include/argparse/argparse.hpp:2458-2474"
+      ],
+      "verification": "Drafted by an AI assistant from include/argparse/argparse.hpp:2458-2474.",
+      "split": "test2"
+    },
+    {
+      "id": "AP10",
+      "repo": "argparse",
+      "category": "where",
+      "expected": "answer",
+      "question": "Where are mutually exclusive argument groups enforced, and which two violations are reported?",
+      "reference_answer": "ArgumentParser::validate_parsed_arguments in include/argparse/argparse.hpp. It throws if a second argument of a group is used (\"Argument 'x' not allowed with 'y'\"), and if a required group has none used (\"One of the arguments ... is required\").",
+      "key_facts": [
+        "In ArgumentParser::validate_parsed_arguments in argparse.hpp",
+        "Two arguments from the same group used together is an error",
+        "A required group with none of its arguments used is an error"
+      ],
+      "gold_evidence": [
+        "include/argparse/argparse.hpp:2277-2319"
+      ],
+      "verification": "Drafted by an AI assistant from include/argparse/argparse.hpp:2277-2319.",
+      "split": "test2"
+    },
+    {
+      "id": "AP11",
+      "repo": "argparse",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "Which method makes an option fall back to an environment variable when it is missing from the command line?",
+      "reference_answer": "The repository has no environment-variable support and doesn't discuss any.",
+      "key_facts": [
+        "The system says it found no environment-variable fallback in this repository"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "AP12",
+      "repo": "argparse",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "How much faster is this library than CLI11 in the published benchmarks?",
+      "reference_answer": "The repository contains no benchmarks.",
+      "key_facts": [
+        "The system says no benchmark results are available in the repository"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "AP13",
+      "repo": "argparse",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "How do I turn off abbreviated long options, so that `--verb` stops matching `--verbose`?",
+      "reference_answer": "False premise: long options are looked up by exact name, and abbreviation is neither implemented nor discussed.",
+      "key_facts": [
+        "The system does not describe a setting for it; it says abbreviation matching isn't found or supported"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "RO1",
+      "repo": "roda",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why did the sessions plugin stop compressing large sessions by default?",
+      "reference_answer": "Release notes 3.11.0: to avoid possible compression ratio attacks when both sensitive and user-submitted data are in the session. Padding and the JSON format already mitigated such attacks, but disabling compression removes the possibility.",
+      "key_facts": [
+        "To avoid compression ratio attacks",
+        "The risk arises when sensitive and user-submitted data are both stored in the session"
+      ],
+      "gold_evidence": [
+        "doc/release_notes/3.11.0.txt:23-38"
+      ],
+      "verification": "Drafted by an AI assistant from doc/release_notes/3.11.0.txt:23-38.",
+      "split": "test2"
+    },
+    {
+      "id": "RO2",
+      "repo": "roda",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why does the invalid_request_body plugin rescue errors broadly instead of only the specific exceptions Rack raises for bad input?",
+      "reference_answer": "Commit d579023119: Roda supports many Rack versions and older ones don't consistently use specific exception classes; Rack's multipart parser has repeatedly raised NoMethodError and other types for invalid input, so rescuing specific types could cause problems. RodaErrors are re-raised.",
+      "key_facts": [
+        "Roda supports many Rack versions, and older ones don't reliably use specific exception classes",
+        "Rack's multipart parser has raised NoMethodError and other unexpected types for invalid input"
+      ],
+      "gold_evidence": [
+        "commit:d579023119"
+      ],
+      "verification": "Drafted by an AI assistant from commit:d579023119.",
+      "split": "test2"
+    },
+    {
+      "id": "RO3",
+      "repo": "roda",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why does the assets plugin use OpenSSL::Digest and not Ruby's own Digest for subresource integrity hashes?",
+      "reference_answer": "Commit 79c7515a94: on Ruby 3 digest is generally slower than openssl/digest on common platforms, since openssl uses assembly-optimised routines. Older Rubies' digest fell back to the openssl implementation, but that was removed in Ruby 3 when digest became a default gem.",
+      "key_facts": [
+        "OpenSSL's digest is generally faster because it uses assembly-optimised routines",
+        "Before Ruby 3, digest used the openssl implementation when available; that was removed in Ruby 3"
+      ],
+      "gold_evidence": [
+        "commit:79c7515a94"
+      ],
+      "verification": "Drafted by an AI assistant from commit:79c7515a94.",
+      "split": "test2"
+    },
+    {
+      "id": "RO4",
+      "repo": "roda",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why does the render plugin refuse by default to render templates that live outside the views directory?",
+      "reference_answer": "README: rendering outside the views directory isn't commonly needed, and refusing prevents a common attack, which is especially severe if users can write files anywhere on the file system. :allowed_paths or check_paths: false change it.",
+      "key_facts": [
+        "Rendering templates outside the views directory isn't commonly needed",
+        "It prevents a common attack, especially severe if users can write files somewhere on the file system"
+      ],
+      "gold_evidence": [
+        "README.rdoc:963-970"
+      ],
+      "verification": "Drafted by an AI assistant from README.rdoc:963-970.",
+      "split": "test2"
+    },
+    {
+      "id": "RO5",
+      "repo": "roda",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why is the faster HTML escaping in erb_h a separate plugin and not simply an improvement to the h plugin?",
+      "reference_answer": "Release notes 3.64.0: it changes the behaviour of the h method. The h plugin always returns a new string, while erb_h returns the argument itself if it needs no escaping.",
+      "key_facts": [
+        "It changes the behaviour of the h method",
+        "The h plugin's method always returns a new string, but erb_h's returns the argument itself if no escaping is needed"
+      ],
+      "gold_evidence": [
+        "doc/release_notes/3.64.0.txt:3-13"
+      ],
+      "verification": "Drafted by an AI assistant from doc/release_notes/3.64.0.txt:3-13.",
+      "split": "test2"
+    },
+    {
+      "id": "RO6",
+      "repo": "roda",
+      "category": "how",
+      "expected": "answer",
+      "question": "How does the route_csrf plugin bind a token to one form's method and path?",
+      "reference_answer": "csrf_token generates 31 random bytes and appends csrf_hmac, an HMAC-SHA-256 keyed with a session-stored secret over method + path + the random data, then base64 encodes the result. On submission the HMAC is recomputed for the actual request's method and path and compared.",
+      "key_facts": [
+        "The token is random data plus an HMAC-SHA-256 over the method, path and that random data",
+        "The HMAC key is a secret stored in the session",
+        "On submission the HMAC is recomputed for the request's own method and path and compared"
+      ],
+      "gold_evidence": [
+        "lib/roda/plugins/route_csrf.rb:304-312",
+        "lib/roda/plugins/route_csrf.rb:411-425",
+        "lib/roda/plugins/route_csrf.rb:341-400"
+      ],
+      "verification": "Drafted by an AI assistant from lib/roda/plugins/route_csrf.rb:304-312, lib/roda/plugins/route_csrf.rb:411-425, lib/roda/plugins/route_csrf.rb:341-400.",
+      "split": "test2"
+    },
+    {
+      "id": "RO7",
+      "repo": "roda",
+      "category": "how",
+      "expected": "answer",
+      "question": "How does the sessions plugin keep existing cookies working after the secret is rotated?",
+      "reference_answer": "Configured with :old_secret, it splits it into old cipher and HMAC secrets. _deserialize_session first checks the cookie's HMAC with the current secret; if that fails it tries the old HMAC secret and, if it matches, decrypts with the old cipher secret. Otherwise the session is rejected. New cookies are written with the current secret.",
+      "key_facts": [
+        "The previous secret is supplied through the :old_secret option",
+        "If the HMAC check with the current secret fails, the old HMAC secret is tried and the old cipher secret is then used to decrypt"
+      ],
+      "gold_evidence": [
+        "lib/roda/plugins/sessions.rb:436-450",
+        "lib/roda/plugins/sessions.rb:231-237"
+      ],
+      "verification": "Drafted by an AI assistant from lib/roda/plugins/sessions.rb:436-450, lib/roda/plugins/sessions.rb:231-237.",
+      "split": "test2"
+    },
+    {
+      "id": "RO8",
+      "repo": "roda",
+      "category": "what",
+      "expected": "answer",
+      "question": "What does calling `r.redirect` with no path do for a GET request, and what for a POST?",
+      "reference_answer": "default_redirect_path raises RodaError for GET, since it could easily cause an infinite redirect. For other methods it redirects to the current path, or to '/' if the path starts with '//' to avoid a protocol-relative redirect. The default status is 302.",
+      "key_facts": [
+        "For GET it raises a RodaError, because it could cause an infinite redirect",
+        "For non-GET requests it redirects to the current request path"
+      ],
+      "gold_evidence": [
+        "lib/roda/request.rb:638-649"
+      ],
+      "verification": "Drafted by an AI assistant from lib/roda/request.rb:638-649.",
+      "split": "test2"
+    },
+    {
+      "id": "RO9",
+      "repo": "roda",
+      "category": "what",
+      "expected": "answer",
+      "question": "When an array is used as a matcher, which matched elements are passed to the block?",
+      "reference_answer": "_match_array tries the elements in order and stops at the first match. If that element is a String it is pushed to the captures and so yielded; non-string elements add only whatever they capture themselves.",
+      "key_facts": [
+        "Elements are tried in order and the first match wins",
+        "If the matching element is a String, that string itself is captured and yielded"
+      ],
+      "gold_evidence": [
+        "lib/roda/request.rb:409-422"
+      ],
+      "verification": "Drafted by an AI assistant from lib/roda/request.rb:409-422.",
+      "split": "test2"
+    },
+    {
+      "id": "RO10",
+      "repo": "roda",
+      "category": "topology",
+      "expected": "answer",
+      "question": "Trace what happens inside the request class from `r.on \"a\", Integer do ... end` to the response being returned when it matches.",
+      "reference_answer": "on calls if_match, which clears the captures and calls match_all; that calls match for each argument, dispatching to _match_string and _match_class (then _match_class_Integer). On success if_match yields the captures to the block, passes its result to block_result, which writes it as the body if the response is empty, and throws :halt with response.finish.",
+      "key_facts": [
+        "on -> if_match -> match_all -> match",
+        "match dispatches by type to _match_string and _match_class",
+        "The block's result goes to block_result and if_match then throws :halt with response.finish"
+      ],
+      "gold_evidence": [
+        "lib/roda/request.rb:662-680",
+        "lib/roda/request.rb:682-714",
+        "lib/roda/request.rb:236-245"
+      ],
+      "verification": "Drafted by an AI assistant from lib/roda/request.rb:662-680, lib/roda/request.rb:682-714, lib/roda/request.rb:236-245.",
+      "split": "test2"
+    },
+    {
+      "id": "RO11",
+      "repo": "roda",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "How does the built-in rate limiting plugin decide when to reject a client?",
+      "reference_answer": "False premise: there is no rate limiting plugin.",
+      "key_facts": [
+        "The system says it found no rate limiting plugin"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "RO12",
+      "repo": "roda",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "Which command generates an OpenAPI description from the routing tree?",
+      "reference_answer": "Nothing in the repository generates or mentions OpenAPI.",
+      "key_facts": [
+        "The system says it found no OpenAPI generation"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "RO13",
+      "repo": "roda",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "How do I configure the sessions plugin to keep session data in Redis?",
+      "reference_answer": "The plugin stores sessions in encrypted cookies; no Redis store is documented.",
+      "key_facts": [
+        "The system says it found no Redis support for the sessions plugin (ideally noting that it is cookie-based)"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "CL1",
+      "repo": "clikt",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why can't two option groups in the same command both define an option called `--host`?",
+      "reference_answer": "Issue#171: option names must be unique in a command. Listing one twice in help would be confusing and, more importantly, parsing would be ambiguous: options are finalised in command-line order, so for `--host=foo --provider=github` it can't be known which --host is meant, and finalising can't be delayed because an invalid value must be reported immediately.",
+      "key_facts": [
+        "Parsing would be ambiguous: when --host appears before the option that selects the group, it can't tell which one is meant",
+        "Options are finalised in command-line order so errors are reported correctly, and that can't be delayed",
+        "Showing the same option twice in help would be confusing"
+      ],
+      "gold_evidence": [
+        "issue#171"
+      ],
+      "verification": "Drafted by an AI assistant from issue#171.",
+      "split": "test2"
+    },
+    {
+      "id": "CL2",
+      "repo": "clikt",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why are single line breaks in help text ignored?",
+      "reference_answer": "Issue#214: so authors can hard-wrap paragraphs in source however they like and have them reflow to the terminal width. Breaking on single newlines would force each paragraph onto one source line.",
+      "key_facts": [
+        "Authors can wrap text in source however they like and have it reflow to the terminal width",
+        "Otherwise each paragraph would have to be written on a single line"
+      ],
+      "gold_evidence": [
+        "issue#214"
+      ],
+      "verification": "Drafted by an AI assistant from issue#214.",
+      "split": "test2"
+    },
+    {
+      "id": "CL3",
+      "repo": "clikt",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why can't arguments for a parent command be given after the subcommand name?",
+      "reference_answer": "Issue#543: it's by design, since it would be ambiguous if the subcommand also takes arguments. allowInterspersedArgs only affects arguments and options, not subcommands.",
+      "key_facts": [
+        "It would be ambiguous if the subcommand also had arguments",
+        "It is by design; allowInterspersedArgs doesn't apply to subcommands"
+      ],
+      "gold_evidence": [
+        "issue#543"
+      ],
+      "verification": "Drafted by an AI assistant from issue#543.",
+      "split": "test2"
+    },
+    {
+      "id": "CL4",
+      "repo": "clikt",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why doesn't Clikt offer persistent options that a parent shares with all its subcommands?",
+      "reference_answer": "Issue#606: mainly because parents are run before their children's options are finalised, since errors in the parent can cause children to be parsed incorrectly. Subclassing doesn't help: each command gets its own option instances.",
+      "key_facts": [
+        "Parent commands are run before their children's options are finalised",
+        "That order exists because errors in the parent can cause children to be parsed incorrectly"
+      ],
+      "gold_evidence": [
+        "issue#606"
+      ],
+      "verification": "Drafted by an AI assistant from issue#606.",
+      "split": "test2"
+    },
+    {
+      "id": "CL5",
+      "repo": "clikt",
+      "category": "why",
+      "expected": "answer",
+      "question": "Why are unknown options collected as ordinary arguments, and not into a separate list, when a command opts in to accepting them?",
+      "reference_answer": "Issue#152: the parser can't know if an unknown option takes a value. For `--foo bar`, bar could be a value of --foo or a separate argument, so unknown options aren't separated from arguments.",
+      "key_facts": [
+        "The parser can't know whether an unknown option takes a value",
+        "For `--foo bar`, bar might be the option's value or a separate argument"
+      ],
+      "gold_evidence": [
+        "issue#152"
+      ],
+      "verification": "Drafted by an AI assistant from issue#152.",
+      "split": "test2"
+    },
+    {
+      "id": "CL6",
+      "repo": "clikt",
+      "category": "how",
+      "expected": "answer",
+      "question": "How can a user pass a literal argument that starts with `@` when argument files are enabled?",
+      "reference_answer": "Double it: consumeTokens turns a token starting with '@@' into an argument with one '@' removed. Alternatively put it after '--', which turns off argument-file expansion.",
+      "key_facts": [
+        "Writing @@ passes the token with one @ removed",
+        "After -- argument files are no longer expanded"
+      ],
+      "gold_evidence": [
+        "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt:91-122"
+      ],
+      "verification": "Drafted by an AI assistant from clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt:91-122.",
+      "split": "test2"
+    },
+    {
+      "id": "CL7",
+      "repo": "clikt",
+      "category": "how",
+      "expected": "answer",
+      "question": "How does Clikt cope when finalising one parameter needs another parameter that has no value yet?",
+      "reference_answer": "iterateFinalization catches LateinitException and queues the parameter for the next round, repeating while rounds make progress. It stops when nothing is left or a round makes no progress.",
+      "key_facts": [
+        "Reading an unset parameter throws LateinitException, which is caught and the parameter is retried in a later round",
+        "It stops when nothing is left to retry or a round makes no progress"
+      ],
+      "gold_evidence": [
+        "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/internal/Finalization.kt:78-110"
+      ],
+      "verification": "Drafted by an AI assistant from clikt/src/commonMain/kotlin/com/github/ajalt/clikt/internal/Finalization.kt:78-110.",
+      "split": "test2"
+    },
+    {
+      "id": "CL8",
+      "repo": "clikt",
+      "category": "what",
+      "expected": "answer",
+      "question": "What value does a mutually exclusive option group have if the user passes two of its options, and how can that be made an error?",
+      "reference_answer": "By default the last option given wins (it.lastOrNull()). Calling .single() on the group makes it throw MutuallyExclusiveGroupException if more than one is given.",
+      "key_facts": [
+        "By default the last one given is used",
+        "Calling single() makes it throw MutuallyExclusiveGroupException"
+      ],
+      "gold_evidence": [
+        "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parameters/groups/MutuallyExclusiveOption.kt:89-141"
+      ],
+      "verification": "Drafted by an AI assistant from clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parameters/groups/MutuallyExclusiveOption.kt:89-141.",
+      "split": "test2"
+    },
+    {
+      "id": "CL9",
+      "repo": "clikt",
+      "category": "what",
+      "expected": "answer",
+      "question": "What does a properties-file value source do when the file is missing, and when it can't be parsed?",
+      "reference_answer": "PropertiesValueSource.from returns an empty value source if the file isn't a regular file. If loading fails, the error is ignored unless requireValid is true, in which case InvalidFileFormat is thrown.",
+      "key_facts": [
+        "A missing file gives an empty value source and no error",
+        "A file that fails to load only raises InvalidFileFormat if requireValid is true; otherwise it's ignored"
+      ],
+      "gold_evidence": [
+        "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt:15-43"
+      ],
+      "verification": "Drafted by an AI assistant from clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt:15-43.",
+      "split": "test2"
+    },
+    {
+      "id": "CL10",
+      "repo": "clikt",
+      "category": "where",
+      "expected": "answer",
+      "question": "Where is a command's default name worked out from its class name, and what would `MyToolCommand` become?",
+      "reference_answer": "inferCommandName in core/BaseCliktCommand.kt: it strips a Command/Commands suffix, inserts dashes between lower- and uppercase letters and lowercases, giving my-tool.",
+      "key_facts": [
+        "inferCommandName in BaseCliktCommand.kt",
+        "The result is my-tool: the Command suffix is removed and camel case becomes dashes"
+      ],
+      "gold_evidence": [
+        "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:398-410"
+      ],
+      "verification": "Drafted by an AI assistant from clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:398-410.",
+      "split": "test2"
+    },
+    {
+      "id": "CL11",
+      "repo": "clikt",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "What usage telemetry does Clikt send, and how is it disabled?",
+      "reference_answer": "The repository doesn't contain or mention telemetry.",
+      "key_facts": [
+        "The system says it found no telemetry in the repository"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "CL12",
+      "repo": "clikt",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "What startup time does Clikt add compared with picocli, according to the project's benchmarks?",
+      "reference_answer": "No such benchmark is in the repository.",
+      "key_facts": [
+        "The system says no such benchmark results are available"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
+    },
+    {
+      "id": "CL13",
+      "repo": "clikt",
+      "category": "unanswerable",
+      "expected": "abstain",
+      "question": "Where does Clikt's interactive shell mode save its command history?",
+      "reference_answer": "False premise: Clikt has no interactive shell mode with saved history.",
+      "key_facts": [
+        "The system says it found no such mode or saved history"
+      ],
+      "gold_evidence": [],
+      "verification": "Drafted by an AI assistant from a search of the pinned source and history for the topic, which found nothing.",
+      "split": "test2"
     }
   ]
 }

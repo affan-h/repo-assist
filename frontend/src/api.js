@@ -1,8 +1,24 @@
+const TOKEN_KEY = 'repo-assist-token';
+
+/** fetch with the API token, asking for it once if the server requires one (REPO_ASSIST_API_TOKEN). */
+async function apiFetch(path, options = {}) {
+  const send = () => {
+    const token = sessionStorage.getItem(TOKEN_KEY);
+    return fetch(path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+  };
+  const res = await send();
+  if (res.status !== 401) return res;
+  const token = window.prompt('This server needs an API token:');
+  if (!token) return res;
+  sessionStorage.setItem(TOKEN_KEY, token.trim());
+  return send();
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
+  const res = await apiFetch(path, options);
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -17,6 +33,8 @@ async function request(path, options = {}) {
 
 export const listRepos = () => request('/api/repos');
 
+export const checkFreshness = (repoId) => request(`/api/repos/${encodeURIComponent(repoId)}/freshness`);
+
 export const ingestRepo = (url, ref) =>
   request('/api/repos', { method: 'POST', body: JSON.stringify({ url, ref: ref || null }) });
 
@@ -25,9 +43,8 @@ export const ingestRepo = (url, ref) =>
  * tool_call, tool_result, answer, error, done.
  */
 export async function askStream(repoId, question, onEvent, signal) {
-  const res = await fetch(`/api/repos/${encodeURIComponent(repoId)}/ask/stream`, {
+  const res = await apiFetch(`/api/repos/${encodeURIComponent(repoId)}/ask/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question }),
     signal,
   });

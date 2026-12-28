@@ -5,7 +5,8 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
+      # Local only. To expose it, set REPO_ASSIST_API_TOKEN in .env and change this to "8000:8000".
+      - "127.0.0.1:8000:8000"
     env_file: .env
     environment:
       REPO_ASSIST_QDRANT_URL: http://qdrant:6333

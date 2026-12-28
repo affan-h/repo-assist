@@ -176,3 +176,13 @@ button[type='submit']:disabled { opacity: 0.5; cursor: default; }
   .main { height: auto; min-height: 70vh; }
   .main-header, .conversation, .composer { padding-left: 16px; padding-right: 16px; }
 }
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

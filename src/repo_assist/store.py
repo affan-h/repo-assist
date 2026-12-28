@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS repos (
     stage       TEXT,                   -- human-readable progress message
     error       TEXT,
     stats       TEXT,                   -- JSON counts per chunk kind
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    requested_ref TEXT,                 -- branch/tag/commit asked for (NULL = default branch)
+    indexed_at  TEXT                    -- when the current index was built
 );
 
 -- One row per retrievable unit of evidence. `ref` is the citation id shown to
@@ -153,6 +155,10 @@ def init_db(db_path: Path | None = None) -> None:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(chunks)")}
         if columns and "parent" not in columns:  # databases created before passages existed
             conn.execute("ALTER TABLE chunks ADD COLUMN parent TEXT")
+        repo_columns = {row["name"] for row in conn.execute("PRAGMA table_info(repos)")}
+        for column in ("requested_ref", "indexed_at"):
+            if repo_columns and column not in repo_columns:
+                conn.execute(f"ALTER TABLE repos ADD COLUMN {column} TEXT")
         conn.executescript(SCHEMA)
 
 
@@ -195,13 +201,15 @@ def fts_body(chunk: Chunk) -> str:
 # Repos
 # ---------------------------------------------------------------------------
 
-def upsert_repo(conn: sqlite3.Connection, repo_id: str, owner: str, name: str, url: str) -> None:
+def upsert_repo(conn: sqlite3.Connection, repo_id: str, owner: str, name: str, url: str,
+                ref: str | None = None) -> None:
     conn.execute(
-        """INSERT INTO repos (id, owner, name, url, status, stage, updated_at)
-           VALUES (?, ?, ?, ?, 'queued', 'Queued', ?)
+        """INSERT INTO repos (id, owner, name, url, requested_ref, status, stage, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'queued', 'Queued', ?)
            ON CONFLICT(id) DO UPDATE SET status='queued', stage='Queued', error=NULL,
+                                         requested_ref=excluded.requested_ref,
                                          updated_at=excluded.updated_at""",
-        (repo_id, owner, name, url, now_iso()),
+        (repo_id, owner, name, url, ref, now_iso()),
     )
 
 

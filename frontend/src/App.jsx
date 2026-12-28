@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { askStream, ingestRepo, listRepos } from './api.js';
+import { askStream, checkFreshness, ingestRepo, listRepos } from './api.js';
 import Sidebar from './components/Sidebar.jsx';
 import Turn from './components/Turn.jsx';
 
@@ -29,6 +29,7 @@ export default function App() {
   const [turnsByRepo, setTurnsByRepo] = useState({});
   const [question, setQuestion] = useState('');
   const [loadError, setLoadError] = useState(null);
+  const [freshness, setFreshness] = useState(null);
   const bottomRef = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -56,6 +57,20 @@ export default function App() {
 
   const repo = repos.find((r) => r.id === selectedId);
   const turns = turnsByRepo[selectedId] ?? [];
+
+  // Is the index behind GitHub? Best effort: offline just means no notice.
+  const indexedSha = repo?.commit_sha;
+  useEffect(() => {
+    setFreshness(null);
+    if (!selectedId || !indexedSha) return undefined;
+    let current = true;
+    checkFreshness(selectedId)
+      .then((f) => current && setFreshness(f))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [selectedId, indexedSha]);
   const busy = turns.some((t) => t.status === 'running');
 
   useEffect(() => {
@@ -140,6 +155,19 @@ export default function App() {
                 >
                   indexed at {repo.commit_sha?.slice(0, 10)}
                 </a>
+                {freshness?.stale && (
+                  <span className="small warn-text">
+                    {' '}
+                    · GitHub has newer commits{' '}
+                    <button
+                      className="link-button"
+                      disabled={indexing}
+                      onClick={() => handleIngest(repo.url, repo.requested_ref).catch((e) => setLoadError(e.message))}
+                    >
+                      {indexing ? 'Updating…' : 'Update index'}
+                    </button>
+                  </span>
+                )}
               </div>
             </header>
 

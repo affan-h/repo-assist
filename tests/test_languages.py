@@ -34,7 +34,76 @@ CASES = {
         {"Http": "module", "Http.Client": "class", "Http.Client.get": "method"},
         {("request", "Http.Client.get")},
     ),
+    "store.go": (
+        "package web\n\ntype Cache[K any] struct{}\n\nfunc (c *Cache[K]) Get(key K) {\n\tc.lookup(key)\n}\n",
+        {"Cache": "type", "Cache.Get": "method"},
+        {("lookup", "Cache.Get")},
+    ),
+    "client.py": (
+        "class Client:\n    def get(self):\n        return self.send()\n\n\ndef build():\n    return Client()\n",
+        {"Client": "class", "Client.get": "method", "build": "function"},
+        {("send", "Client.get"), ("Client", "build")},
+    ),
+    "client.js": (
+        "class Client {\n  get() { this.send(); }\n  close = () => { stop(); };\n}\n"
+        "Client.prototype.put = function () { store(); };\nexports.create = function () { return make(); };\n",
+        {"Client": "class", "Client.get": "method", "Client.close": "method", "Client.put": "method",
+         "create": "function"},
+        {("send", "Client.get"), ("stop", "Client.close"), ("store", "Client.put"), ("make", "create")},
+    ),
+    "client.ts": (
+        "export interface Options { limit: number }\nexport class Client {\n  private run = async () => { go(); };\n"
+        "  get(): void { this.send(); }\n}\n",
+        {"Options": "interface", "Client": "class", "Client.run": "method", "Client.get": "method"},
+        {("go", "Client.run"), ("send", "Client.get")},
+    ),
+    "App.tsx": (
+        "export const App = () => {\n  useThing();\n  return <Page />;\n};\n",
+        {"App": "function"},
+        {("useThing", "App")},
+    ),
+    "Client.kt": (
+        "package a\n\ninterface Transport {\n    fun send()\n}\n\nclass Client {\n    fun get() {\n        transport.handle(1)\n    }\n}\n\n"
+        "object Registry {\n    fun load() {\n        scan()\n    }\n}\n\nfun String.shout() {\n    upper()\n}\n",
+        {"Transport": "interface", "Client": "class", "Client.get": "method", "Registry": "class",
+         "Registry.load": "method", "String.shout": "method"},
+        {("handle", "Client.get"), ("scan", "Registry.load"), ("upper", "String.shout")},
+    ),
+    "point.c": (
+        "typedef struct {\n  int x;\n} Point;\n\nstruct Node {\n  int y;\n};\n\nstatic int *find(int a) {\n  return walk(a);\n}\n",
+        {"Point": "type", "Node": "type", "find": "function"},
+        {("walk", "find")},
+    ),
+    "Client.cs": (
+        "namespace Web {\n  interface ITransport { void Send(); }\n  class Client {\n    public Client() { Init(); }\n"
+        "    public void Get() { transport.Handle(); }\n  }\n}\n",
+        {"Web.ITransport": "interface", "Web.Client": "class", "Web.Client.Client": "method", "Web.Client.Get": "method"},
+        {("Init", "Web.Client.Client"), ("Handle", "Web.Client.Get")},
+    ),
+    "Client.php": (
+        "<?php\nclass Client {\n  public function get() { $this->send(); }\n}\nenum Level: string {\n  case Low = 'low';\n}\n"
+        "function build() { make(); }\n",
+        {"Client": "class", "Client.get": "method", "Level": "enum", "build": "function"},
+        {("send", "Client.get"), ("make", "build")},
+    ),
+    "Client.swift": (
+        "protocol Transport {\n  func send()\n}\nclass Client {\n  init() { setup() }\n  func get() { transport.handle(1) }\n}\n"
+        "extension Client {\n  func put() { store() }\n}\nenum Level { case low }\n",
+        {"Transport": "interface", "Client": "class", "Client.init": "method", "Client.get": "method",
+         "Client.put": "method", "Level": "enum"},
+        {("setup", "Client.init"), ("handle", "Client.get"), ("store", "Client.put")},
+    ),
+    "Client.scala": (
+        "class Client {\n  def get(): Unit = { send(1) }\n}\nobject Registry {\n  def load(): Unit = scan(2)\n}\ntrait Transport { def handle(): Unit }\n",
+        {"Client": "class", "Client.get": "method", "Registry": "class", "Registry.load": "method", "Transport": "trait"},
+        {("send", "Client.get"), ("scan", "Registry.load")},
+    ),
 }
+
+
+def test_every_symbol_language_is_covered():
+    """The README's language list is a claim; this keeps it true."""
+    assert {code.language_for(path) for path in CASES} == set(code.SYMBOL_LANGUAGES)
 
 
 @pytest.mark.parametrize("path", sorted(CASES))

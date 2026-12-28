@@ -32,6 +32,10 @@ def retry_delay(exc: ModelHTTPError, attempt: int) -> float | None:
 
 
 class RetryingModel(WrapperModel):
+    def __init__(self, wrapped):
+        super().__init__(wrapped)
+        self.waited_s = 0.0
+
     async def request(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
                       model_request_parameters: ModelRequestParameters) -> ModelResponse:
         for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -41,5 +45,6 @@ class RetryingModel(WrapperModel):
                 delay = retry_delay(exc, attempt)
                 if delay is None or attempt == MAX_ATTEMPTS:
                     raise
+                self.waited_s += delay
                 await asyncio.sleep(delay)
         raise AssertionError("unreachable")

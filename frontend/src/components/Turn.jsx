@@ -9,7 +9,6 @@ const TOOL_LABEL = {
   read_file: 'Read file',
   grep: 'Grep',
   list_files: 'List files',
-  search_commits: 'Search commits',
   code_history: 'Trace code history',
 };
 
@@ -19,8 +18,6 @@ function describeArgs(tool, args = {}) {
       return `${args.path}:${args.start_line ?? 1}-${args.end_line ?? ''}`;
     case 'grep':
       return `/${args.pattern}/${args.path_glob ? ` in ${args.path_glob}` : ''}`;
-    case 'search_commits':
-      return `/${args.pattern}/`;
     case 'code_history':
       return `${args.path}:${args.start_line}-${args.end_line}`;
     case 'list_files':
@@ -116,6 +113,8 @@ export default function Turn({ turn }) {
           </button>
         );
       }
+      // Answers are model output over untrusted text: only link to GitHub, and show other URLs as text.
+      if (!href?.startsWith('https://github.com/')) return <span title={href}>{children}</span>;
       return (
         <a href={href} target="_blank" rel="noreferrer">
           {children}
@@ -135,7 +134,7 @@ export default function Turn({ turn }) {
       {result && (
         <div className="answer">
           {result.abstained && <div className="abstained">No grounded answer in the indexed evidence</div>}
-          <ReactMarkdown components={markdownComponents}>
+          <ReactMarkdown components={markdownComponents} disallowedElements={['img']}>
             {linkCitations(result.answer, result.citations)}
           </ReactMarkdown>
           {result.quotes?.length > 0 && (

@@ -73,16 +73,25 @@ class Deps:
 # Formatting
 # ---------------------------------------------------------------------------
 
-def hit_evidence(hit: retrieval.Hit) -> Evidence:
-    return Evidence(ref=hit.ref, kind=hit.kind, text=hit.text, path=hit.path,
-                    start_line=hit.start_line, end_line=hit.end_line, title=hit.title or hit.symbol)
+def shown_part(hit: retrieval.Hit, max_lines: int = SNIPPET_LINES) -> tuple[str, str, int]:
+    """(ref, text, last line) of the part of a code/doc hit that fits in `max_lines`."""
+    lines = hit.text.splitlines()[:max_lines]
+    end = min(hit.end_line, hit.start_line + len(lines) - 1) if len(hit.text.splitlines()) > max_lines else hit.end_line
+    return f"{hit.path}:{hit.start_line}-{end}", "\n".join(lines), end
 
 
-def format_code_hit(hit: retrieval.Hit) -> str:
+def hit_evidence(hit: retrieval.Hit, max_lines: int = SNIPPET_LINES) -> Evidence:
+    """Evidence for exactly the lines `format_code_hit` displays, so unseen lines can't be cited."""
+    ref, text, end = shown_part(hit, max_lines)
+    return Evidence(ref=ref, kind=hit.kind, text=text, path=hit.path,
+                    start_line=hit.start_line, end_line=end, title=hit.title or hit.symbol)
+
+
+def format_code_hit(hit: retrieval.Hit, max_lines: int = SNIPPET_LINES) -> str:
     label = hit.symbol or hit.title or ""
-    lines = hit.text.splitlines()
-    body = "\n".join(lines[:SNIPPET_LINES]) + ("\n..." if len(lines) > SNIPPET_LINES else "")
-    return f"[{hit.ref}] ({hit.kind}{': ' + label if label else ''})\n{body}"
+    ref, body, end = shown_part(hit, max_lines)
+    more = f"\n... (continues to line {hit.end_line}: read_file('{hit.path}', {end + 1}, {hit.end_line}))" if end < hit.end_line else ""
+    return f"[{ref}] ({hit.kind}{': ' + label if label else ''})\n{body}{more}"
 
 
 def format_history_hit(hit: retrieval.Hit, preview_chars: int = HISTORY_PREVIEW_CHARS) -> str:
@@ -150,9 +159,10 @@ def _ref_candidates(ref: str) -> list[str]:
 
 def read_thread(ctx: RunContext[Deps], ref: str, offset: int = 0) -> str:
     """Read an issue, pull request, discussion (with comments), release notes or commit message by
-    ref, e.g. 'PR#1274', 'issue#572', 'discussion#1633', 'release:v10.0.0', 'commit:b5addb64f0'.
+    ref, e.g. 'PR#123', 'issue#45', 'discussion#67', 'release:v1.2.0', 'commit:1a2b3c4d5e'.
     Long threads are returned in pages; pass the offset given at the end of a page (or by a
-    search result) to continue there. Lists issues/PRs the thread links to."""
+    search result) to continue there. Lists the issues/PRs it links to and the releases whose notes
+    mention it (release notes often state the reason for a change)."""
     started = time.monotonic()
     hit = next(filter(None, (retrieval.get_chunk(ctx.deps.repo_id, r) for r in _ref_candidates(ref))), None)
     if hit is None or hit.kind not in retrieval.HISTORY_KINDS:
@@ -168,6 +178,10 @@ def read_thread(ctx: RunContext[Deps], ref: str, offset: int = 0) -> str:
                     f"{hit.title or hit.ref} (chars {offset}-{end} of {len(hit.text)})", [hit.ref], started)
     more = f"\n\n[thread continues: call read_thread with offset={end}]" if end < len(hit.text) else ""
     linked = f"\n\nLinked threads mentioned here: {', '.join(links)}" if links else ""
+    number = _number_of(hit.ref)
+    releases = retrieval.releases_mentioning(ctx.deps.repo_id, number) if number and hit.kind in ("pr", "issue") else []
+    if releases:
+        linked += f"\n\nRelease notes mentioning {hit.ref}: {', '.join(releases)}"
     return f"[{hit.ref}] {(hit.created_at or '')[:10]}\n{page}{more}{linked}"
 
 
@@ -228,7 +242,7 @@ def read_file(ctx: RunContext[Deps], path: str, start_line: int = 1, end_line: i
     except KeyError:
         ctx.deps.record(ctx, "read_file", {"path": path}, "not found", [], started)
         return f"{path!r} is not a file in this repository. Use list_files or grep to find paths."
-    ref = f"{path.strip().lstrip('./')}:{start}-{end}"
+    ref = f"{retrieval.clean_path(path)}:{start}-{end}"
     ctx.deps.add(Evidence(ref=ref, kind="code", text="\n".join(lines), path=ref.rsplit(":", 1)[0],
                           start_line=start, end_line=end))
     ctx.deps.record(ctx, "read_file", {"path": path, "start_line": start_line, "end_line": end_line},
@@ -276,7 +290,8 @@ def list_files(ctx: RunContext[Deps], path_glob: str = "*") -> str:
 def _commit_lines(ctx: RunContext[Deps], commits: list[git.Commit]) -> list[str]:
     lines = []
     for c in commits:
-        ctx.deps.add(Evidence(ref=c.ref, kind="commit", text=c.message, title=c.subject))
+        shown = f"{c.subject}\n\n{c.body[:300]}".strip()
+        ctx.deps.add(Evidence(ref=c.ref, kind="commit", text=shown, title=c.subject))
         links = _linked_refs(ctx.deps.repo_id, c.linked_numbers())
         linked = f" (linked: {', '.join(links)})" if links else ""
         body = f"\n    {c.body[:300]}" if c.body else ""
@@ -292,7 +307,7 @@ def code_history(ctx: RunContext[Deps], path: str, start_line: int, end_line: in
     if ctx.deps.is_repeat(ctx, "code_history", args):
         return REPEAT_MESSAGE
     started = time.monotonic()
-    path = path.strip().lstrip("./")
+    path = retrieval.clean_path(path)
     if path not in set(retrieval.tracked_files(ctx.deps.repo_id)):
         ctx.deps.record(ctx, "code_history", args, "not found", [], started)
         return f"{path!r} is not a file in this repository."

@@ -5,6 +5,10 @@ earlier one returns the recorded response instead of calling the provider. With 
 free tier capped at a few hundred requests a day, this is what makes it practical
 to resume interrupted runs, re-score answers after a rubric fix, or re-run one
 variant without paying again for the others.
+
+Repeat runs (run=2, 3, ...) have their own entries, so they are fresh samples of the
+model rather than replays of run 1. `hits` lets the runner tell which answers contain
+replayed steps: their latency is meaningless and is left out of the report.
 """
 
 import hashlib
@@ -30,7 +34,7 @@ def _canonical(value):
 
 
 def request_key(model_name: str, messages: list[ModelMessage], settings: ModelSettings | None,
-                params: ModelRequestParameters) -> str:
+                params: ModelRequestParameters, run: int = 1) -> str:
     tools = [(t.name, t.description, t.parameters_json_schema)
              for t in [*params.function_tools, *params.output_tools]]
     payload = {
@@ -39,21 +43,24 @@ def request_key(model_name: str, messages: list[ModelMessage], settings: ModelSe
         "settings": _canonical(dict(settings or {})),
         "tools": tools,
     }
+    if run > 1:
+        payload["run"] = run
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
 
 class CachedModel(WrapperModel):
-    def __init__(self, wrapped: Model | str, path: Path):
+    def __init__(self, wrapped: Model | str, path: Path, run: int = 1):
         super().__init__(wrapped)
         path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path)
         self._db.execute("CREATE TABLE IF NOT EXISTS responses (key TEXT PRIMARY KEY, response TEXT NOT NULL)")
+        self.run = run
         self.hits = 0
         self.misses = 0
 
     async def request(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
                       model_request_parameters: ModelRequestParameters) -> ModelResponse:
-        key = request_key(self.wrapped.model_name, messages, model_settings, model_request_parameters)
+        key = request_key(self.wrapped.model_name, messages, model_settings, model_request_parameters, self.run)
         row = self._db.execute("SELECT response FROM responses WHERE key = ?", (key,)).fetchone()
         if row is not None:
             self.hits += 1

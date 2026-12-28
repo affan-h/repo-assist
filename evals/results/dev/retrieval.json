@@ -1,12 +1,13 @@
 {
+  "vector_backend": "exact",
   "summary": {
     "all": {
       "bm25": {
         "questions": 51,
         "recall@1": 0.3137254901960784,
-        "recall@5": 0.6666666666666666,
-        "recall@10": 0.803921568627451,
-        "mrr@10": 0.46304077186430126
+        "recall@5": 0.6862745098039216,
+        "recall@10": 0.7843137254901961,
+        "mrr@10": 0.46064425770308126
       },
       "dense": {
         "questions": 51,
@@ -17,19 +18,19 @@
       },
       "hybrid": {
         "questions": 51,
-        "recall@1": 0.3333333333333333,
-        "recall@5": 0.7450980392156863,
-        "recall@10": 0.8235294117647058,
-        "mrr@10": 0.5099906629318394
+        "recall@1": 0.35294117647058826,
+        "recall@5": 0.7647058823529411,
+        "recall@10": 0.8627450980392157,
+        "mrr@10": 0.5247198879551821
       }
     },
     "code_and_docs": {
       "bm25": {
         "questions": 38,
-        "recall@1": 0.2894736842105263,
-        "recall@5": 0.7368421052631579,
+        "recall@1": 0.3157894736842105,
+        "recall@5": 0.7631578947368421,
         "recall@10": 0.8157894736842105,
-        "mrr@10": 0.46457811194653303
+        "mrr@10": 0.4774436090225564
       },
       "dense": {
         "questions": 38,
@@ -43,16 +44,16 @@
         "recall@1": 0.3157894736842105,
         "recall@5": 0.7894736842105263,
         "recall@10": 0.868421052631579,
-        "mrr@10": 0.5151629072681704
+        "mrr@10": 0.5145363408521304
       }
     },
     "history": {
       "bm25": {
         "questions": 13,
-        "recall@1": 0.38461538461538464,
+        "recall@1": 0.3076923076923077,
         "recall@5": 0.46153846153846156,
-        "recall@10": 0.7692307692307693,
-        "mrr@10": 0.4585470085470086
+        "recall@10": 0.6923076923076923,
+        "mrr@10": 0.4115384615384615
       },
       "dense": {
         "questions": 13,
@@ -63,10 +64,10 @@
       },
       "hybrid": {
         "questions": 13,
-        "recall@1": 0.38461538461538464,
-        "recall@5": 0.6153846153846154,
-        "recall@10": 0.6923076923076923,
-        "mrr@10": 0.4948717948717949
+        "recall@1": 0.46153846153846156,
+        "recall@5": 0.6923076923076923,
+        "recall@10": 0.8461538461538461,
+        "mrr@10": 0.5544871794871795
       }
     }
   },
@@ -85,7 +86,7 @@
       "repo": "httpx",
       "category": "what",
       "history": false,
-      "bm25": 4,
+      "bm25": 3,
       "dense": 1,
       "hybrid": 2
     },
@@ -103,7 +104,7 @@
       "repo": "httpx",
       "category": "what",
       "history": false,
-      "bm25": 11,
+      "bm25": 10,
       "dense": 1,
       "hybrid": 3
     },
@@ -184,9 +185,9 @@
       "repo": "httpx",
       "category": "where",
       "history": false,
-      "bm25": 9,
+      "bm25": 11,
       "dense": null,
-      "hybrid": 14
+      "hybrid": 15
     },
     {
       "id": "WH4",
@@ -213,7 +214,7 @@
       "history": true,
       "bm25": 1,
       "dense": 4,
-      "hybrid": 2
+      "hybrid": 1
     },
     {
       "id": "Y2",
@@ -222,7 +223,7 @@
       "history": true,
       "bm25": null,
       "dense": 8,
-      "hybrid": 15
+      "hybrid": 6
     },
     {
       "id": "Y3",
@@ -258,7 +259,7 @@
       "history": true,
       "bm25": 12,
       "dense": 9,
-      "hybrid": 20
+      "hybrid": 3
     },
     {
       "id": "U2",
@@ -283,7 +284,7 @@
       "repo": "httpx",
       "category": "topology",
       "history": false,
-      "bm25": 20,
+      "bm25": 17,
       "dense": 12,
       "hybrid": 5
     },
@@ -292,7 +293,7 @@
       "repo": "httpx",
       "category": "topology",
       "history": false,
-      "bm25": 1,
+      "bm25": 2,
       "dense": 1,
       "hybrid": 1
     },
@@ -310,7 +311,7 @@
       "repo": "got",
       "category": "what",
       "history": false,
-      "bm25": 4,
+      "bm25": 3,
       "dense": 7,
       "hybrid": 2
     },
@@ -319,7 +320,7 @@
       "repo": "got",
       "category": "what",
       "history": false,
-      "bm25": 2,
+      "bm25": 4,
       "dense": 2,
       "hybrid": 3
     },
@@ -337,9 +338,9 @@
       "repo": "got",
       "category": "what",
       "history": false,
-      "bm25": 2,
+      "bm25": 1,
       "dense": 1,
-      "hybrid": 2
+      "hybrid": 1
     },
     {
       "id": "W10",
@@ -355,9 +356,9 @@
       "repo": "got",
       "category": "how",
       "history": false,
-      "bm25": 12,
+      "bm25": 14,
       "dense": 4,
-      "hybrid": 6
+      "hybrid": 7
     },
     {
       "id": "H7",
@@ -382,7 +383,7 @@
       "repo": "got",
       "category": "how",
       "history": false,
-      "bm25": 2,
+      "bm25": 1,
       "dense": 11,
       "hybrid": 5
     },
@@ -409,7 +410,7 @@
       "repo": "got",
       "category": "where",
       "history": false,
-      "bm25": 19,
+      "bm25": 16,
       "dense": null,
       "hybrid": null
     },
@@ -436,9 +437,9 @@
       "repo": "got",
       "category": "topology",
       "history": false,
-      "bm25": 6,
+      "bm25": 4,
       "dense": 10,
-      "hybrid": 1
+      "hybrid": 2
     },
     {
       "id": "T6",
@@ -454,7 +455,7 @@
       "repo": "got",
       "category": "why",
       "history": true,
-      "bm25": 1,
+      "bm25": 2,
       "dense": 4,
       "hybrid": 1
     },
@@ -483,7 +484,7 @@
       "history": true,
       "bm25": 2,
       "dense": null,
-      "hybrid": 10
+      "hybrid": null
     },
     {
       "id": "Y11",
@@ -499,9 +500,9 @@
       "repo": "got",
       "category": "why",
       "history": true,
-      "bm25": 9,
+      "bm25": 8,
       "dense": 18,
-      "hybrid": 11
+      "hybrid": 8
     },
     {
       "id": "Y6",
@@ -517,7 +518,7 @@
       "repo": "got",
       "category": "why",
       "history": true,
-      "bm25": 8,
+      "bm25": 11,
       "dense": 2,
       "hybrid": 3
     },
@@ -528,7 +529,7 @@
       "history": true,
       "bm25": null,
       "dense": 1,
-      "hybrid": 2
+      "hybrid": 4
     }
   ]
 }

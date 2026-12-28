@@ -1,5 +1,6 @@
 """Shared helpers for the evaluation scripts: dataset loading and gold-evidence matching."""
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -47,6 +48,38 @@ def load_questions(repo: str | None = None, ids: list[str] | None = None, split:
     if ids:
         questions = [q for q in questions if q["id"] in ids]
     return questions
+
+
+def splits() -> list[str]:
+    return list(dict.fromkeys(q["split"] for q in load_questions()))
+
+
+def source_of(question: dict) -> str:
+    """The document a question was drawn from; questions sharing one aren't independent."""
+    gold = question.get("gold_evidence")
+    if not gold:
+        return question["id"]
+    match = _RANGE.match(gold[0])
+    return f"{question['repo']}:{match['path'] if match else gold[0]}"
+
+
+def fingerprint(question: dict) -> str:
+    """Changes whenever anything a reviewer approved (question, answer, facts, sources) changes."""
+    approved = {k: question.get(k) for k in ("question", "expected", "reference_answer", "key_facts", "gold_evidence")}
+    return hashlib.sha256(json.dumps(approved, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def load_reviews(split: str) -> dict[str, dict]:
+    path = EVAL_DIR / "reviews" / f"{split}.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def unreviewed(split: str) -> list[str]:
+    """Questions no person has approved in their current form (see review.py)."""
+    reviews = load_reviews(split)
+    return [q["id"] for q in load_questions(split=split)
+            if reviews.get(q["id"], {}).get("decision") != "approve"
+            or reviews[q["id"]]["fingerprint"] != fingerprint(q)]
 
 
 def gold_items(question: dict) -> list[Gold]:

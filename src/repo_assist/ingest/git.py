@@ -1,6 +1,13 @@
-"""Git operations: clone at a pinned commit, list tracked files, read commit history."""
+"""Git operations: one checkout per indexed commit, tracked files, commit history.
 
+Repositories are untrusted input. Refs that look like options are rejected, symlinks are
+never followed (a repo can commit one that points at /proc/self/environ), and git never
+prompts for credentials.
+"""
+
+import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,12 +22,19 @@ def parse_repo_url(url: str) -> tuple[str, str]:
     match = _GITHUB_URL.match(url.strip())
     if not match:
         raise ValueError(f"Not a GitHub repository URL or owner/name: {url!r}")
-    return match.group(1), match.group(2)
+    owner, name = match.groups()
+    if owner.startswith("-") or set(owner) == {"."} or set(name) == {"."}:
+        raise ValueError(f"Not a valid GitHub repository: {url!r}")
+    return owner, name
+
+
+_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 
 
 def _git(repo_dir: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(repo_dir), *args], capture_output=True, text=True, check=False
+        ["git", "-C", str(repo_dir), *args], capture_output=True, text=True, errors="replace", check=False,
+        env=_ENV,
     )
     if result.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
@@ -34,8 +48,30 @@ class Checkout:
     date: str  # ISO-8601 commit date of the checked-out commit
 
 
+def checkout_dir(clone_dir: Path, sha: str) -> Path:
+    """Where the working tree of one indexed commit lives, next to the clone."""
+    return clone_dir.with_name(f"{clone_dir.name}@{sha[:12]}")
+
+
+def _resolve(clone_dir: Path, ref: str | None) -> str:
+    if ref is None:
+        return _git(clone_dir, "rev-parse", "--verify", "origin/HEAD^{commit}").strip()
+    if ref.startswith("-"):
+        raise ValueError(f"Invalid git ref: {ref!r}")
+    # Remote branches first: a clone's local branch of the same name goes stale after a fetch.
+    for candidate in (f"refs/remotes/origin/{ref}", f"refs/tags/{ref}", ref):
+        try:
+            return _git(clone_dir, "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}").strip()
+        except RuntimeError:
+            continue
+    raise ValueError(f"No branch, tag or commit named {ref!r}")
+
+
 def clone(owner: str, name: str, dest: Path, ref: str | None = None) -> Checkout:
-    """Clone (or update) a GitHub repo and check out `ref` (default branch head if None).
+    """Clone (or fetch) a GitHub repo and check out `ref` (default branch head if None).
+
+    Every commit gets its own working tree, so indexing a new commit never changes the files
+    that the current index (and any answer in progress) refers to.
 
     A full clone: line-level history (`git log -L`, used to trace code back to the
     commits and PRs that shaped it) needs every historical version of a file.
@@ -43,23 +79,55 @@ def clone(owner: str, name: str, dest: Path, ref: str | None = None) -> Checkout
     if not (dest / ".git").exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         result = subprocess.run(
-            ["git", "clone", "--quiet", f"https://github.com/{owner}/{name}.git", str(dest)],
-            capture_output=True, text=True, check=False,
+            ["git", "clone", "--quiet", "--no-checkout", "--", f"https://github.com/{owner}/{name}.git", str(dest)],
+            capture_output=True, text=True, check=False, env=_ENV,
         )
         if result.returncode != 0:
             raise RuntimeError(f"git clone failed: {result.stderr.strip()}")
     else:
-        _git(dest, "fetch", "--quiet", "origin")
+        _git(dest, "fetch", "--quiet", "--tags", "--force", "origin")
+        _git(dest, "remote", "set-head", "origin", "--auto")
 
-    target = ref or _git(dest, "rev-parse", "origin/HEAD").strip()
-    _git(dest, "checkout", "--quiet", "--detach", target)
-    sha = _git(dest, "rev-parse", "HEAD").strip()
-    date = _git(dest, "log", "-1", "--format=%cI", "HEAD").strip()
-    return Checkout(path=dest, sha=sha, date=date)
+    sha = _resolve(dest, ref)
+    tree = checkout_dir(dest, sha)
+    if not (tree / ".git").exists():
+        _git(dest, "worktree", "prune")
+        # core.symlinks=false writes links as small text files instead of real links.
+        _git(dest, "-c", "core.symlinks=false", "worktree", "add", "--quiet", "--force", "--detach", str(tree), sha)
+    date = _git(tree, "log", "-1", "--format=%cI", sha).strip()
+    return Checkout(path=tree, sha=sha, date=date)
+
+
+def remove_checkouts(clone_dir: Path, keep: set[str]) -> None:
+    """Delete this repo's working trees except those of the commits in `keep`."""
+    kept = {checkout_dir(clone_dir, sha) for sha in keep}
+    for tree in clone_dir.parent.glob(f"{clone_dir.name}@*"):
+        if tree not in kept:
+            shutil.rmtree(tree, ignore_errors=True)
+    if (clone_dir / ".git").exists():
+        _git(clone_dir, "worktree", "prune")
+
+
+def upstream_sha(owner: str, name: str, ref: str | None = None) -> str | None:
+    """The commit a branch (default: HEAD) points to on GitHub now, or None if it isn't a branch or tag."""
+    if ref and ref.startswith("-"):
+        raise ValueError(f"Invalid git ref: {ref!r}")
+    wanted = [f"refs/heads/{ref}", f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}"] if ref else ["HEAD"]
+    result = subprocess.run(["git", "ls-remote", f"https://github.com/{owner}/{name}.git", *wanted],
+                            capture_output=True, text=True, check=False, env=_ENV, timeout=30)
+    if result.returncode != 0:
+        raise RuntimeError(f"git ls-remote failed: {result.stderr.strip()}")
+    found = {name: sha for sha, name in (line.split("\t") for line in result.stdout.splitlines())}
+    return next((found[w] for w in wanted if w in found), None)
+
+
+_REGULAR_FILE = ("100644", "100755")
 
 
 def tracked_files(repo_dir: Path) -> list[str]:
-    return [line for line in _git(repo_dir, "ls-files").splitlines() if line]
+    """Regular files in the checkout; symlinks and submodules are left out."""
+    entries = _git(repo_dir, "ls-files", "--stage", "-z").split("\0")
+    return [path for meta, _, path in (e.partition("\t") for e in entries) if meta.split(" ")[0] in _REGULAR_FILE]
 
 
 _RECORD = "\x1e"

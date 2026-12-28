@@ -31,3 +31,17 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t repo-assist .
+      - name: The image starts and serves the API and the UI
+        run: |
+          docker run -d --name app -p 127.0.0.1:8000:8000 repo-assist
+          for i in $(seq 30); do curl -fs localhost:8000/api/health && break; sleep 2; done
+          curl -f localhost:8000/api/repos
+          curl -f localhost:8000/ | grep -q '<div id="root">'
+      - if: failure()
+        run: docker logs app

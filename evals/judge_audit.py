@@ -1,6 +1,6 @@
 """Check the judge against a second, independent free model.
 
-    python evals/judge_audit.py --split test
+    python evals/judge_audit.py --split dev
 
 The main judge (judge.py) decides, for every answer that didn't decline, which of the
 reference's key facts it states. Here a different model re-makes each of those
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pydantic_ai import Agent  # noqa: E402
 
-from evals.common import load_questions, results_dir  # noqa: E402
+from evals.common import load_questions, results_dir, splits  # noqa: E402
 from evals.llm_cache import CachedModel  # noqa: E402
 from evals.report import score  # noqa: E402
 from evals.run_eval import with_retry  # noqa: E402
@@ -82,7 +82,7 @@ async def audit(split: str, model=None) -> dict:
             if fact["covered"] != verdict:
                 disagreements.append({"id": record["id"], "system": record["system"], "fact": fact["fact"],
                                       "judge": fact["covered"], "second_judge": verdict})
-        rescored[(record["id"], record["system"])] = {**record["judgement"], "key_facts": [
+        rescored[(record["id"], record["system"], record.get("run", 1))] = {**record["judgement"], "key_facts": [
             {**f, "covered": v} for f, v in zip(record["judgement"]["key_facts"], verdicts, strict=True)]}
     result = {
         "judge_model": get_settings().judge_model, "second_judge_model": str(getattr(model, "model_name", model)),
@@ -99,13 +99,13 @@ async def audit(split: str, model=None) -> dict:
 
 def _correctness(questions: dict, records: list[dict], rescored: dict) -> dict:
     """Mean correctness per system under each judge (the same answers, only key-fact verdicts swapped)."""
-    latest = {(r["id"], r["system"]): r for r in records if r["id"] in questions}
+    latest = {(r["id"], r["system"], r.get("run", 1)): r for r in records if r["id"] in questions}
     out = {}
-    for system in sorted({s for _, s in latest}):
-        mine = {i: r for (i, s), r in latest.items() if s == system}
-        judge = [score(questions[i], r)["correct"] for i, r in mine.items()]
-        second = [score(questions[i], {**r, "judgement": rescored.get((i, system), r["judgement"])})["correct"]
-                  for i, r in mine.items()]
+    for system in sorted({s for _, s, _ in latest}):
+        mine = {(i, run): r for (i, s, run), r in latest.items() if s == system}
+        judge = [score(questions[i], r)["correct"] for (i, _), r in mine.items()]
+        second = [score(questions[i], {**r, "judgement": rescored.get((i, system, run), r["judgement"])})["correct"]
+                  for (i, run), r in mine.items()]
         out[system] = {"judge": sum(judge) / len(judge), "second_judge": sum(second) / len(second)}
     return out
 
@@ -130,7 +130,7 @@ def render(result: dict) -> str:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--split", choices=["dev", "test"], required=True)
+    parser.add_argument("--split", choices=splits(), required=True)
     split = parser.parse_args().split
     result = asyncio.run(audit(split))
     (results_dir(split) / "judge_audit.json").write_text(json.dumps(result, indent=2))

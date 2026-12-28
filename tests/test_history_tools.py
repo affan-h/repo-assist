@@ -103,6 +103,29 @@ def test_code_history_traces_lines_to_linked_threads(repo_with_history):
     assert any(ref.startswith("commit:") for ref in result.evidence)
 
 
+def test_fusion_credits_a_thread_found_by_both_retrievers(repo_with_history, monkeypatch):
+    """Keywords match a passage and vectors match its thread: different chunks, but the same thread."""
+    with store.session() as conn:
+        ids = {r["ref"]: r["id"] for r in conn.execute("SELECT ref, id FROM chunks")}
+    passage = next(i for ref, i in ids.items() if ref.startswith("issue#7@"))
+    commits = [i for ref, i in ids.items() if ref.startswith("commit:")]
+    monkeypatch.setattr(retrieval, "bm25_search", lambda *a, **k: [(commits[0], 3.0), (passage, 2.0)])
+    monkeypatch.setattr(retrieval, "dense_search", lambda *a, **k: [(ids["PR#12"], 0.9), (ids["issue#7"], 0.8)])
+    hits = retrieval.search_history(repo_with_history, "anything")
+    assert hits[0].ref == "issue#7" and hits[0].score == pytest.approx(2 / 62)
+    assert hits[0].passage_offset is not None
+
+
+def test_releases_mentioning(repo_with_history):
+    with store.session() as conn:
+        store.insert_chunks(conn, repo_with_history, [
+            store.Chunk(kind="release", ref="release:v2", text="- Configurable timeouts (#12)", created_at="2025-02-01"),
+            store.Chunk(kind="release", ref="release:v3", text="- Unrelated (#120)", created_at="2025-03-01"),
+            store.Chunk(kind="release", ref="release:v4", text="- By @x in https://github.com/a/b/pull/12", created_at="2025-04-01"),
+        ], [None, None, None])
+    assert retrieval.releases_mentioning(repo_with_history, 12) == ["release:v2", "release:v4"]
+
+
 def test_agent_toolset():
     assert {t.__name__ for t in tools.TOOLS} == {
         "search_code", "search_history", "read_thread", "code_history", "find_symbol", "read_file", "grep", "list_files"}

@@ -1,4 +1,4 @@
-"""Split documentation (Markdown/reStructuredText/plain text) into heading-scoped chunks."""
+"""Split documentation into chunks: by heading for Markdown, AsciiDoc and RDoc, by paragraph otherwise."""
 
 import re
 from pathlib import PurePosixPath
@@ -6,27 +6,33 @@ from pathlib import PurePosixPath
 from repo_assist.ingest.code import is_test_path
 from repo_assist.store import Chunk
 
-DOC_SUFFIXES = {".md", ".mdx", ".rst", ".txt"}
+# Heading marker per format: "## Title" in Markdown, "== Title" in AsciiDoc and RDoc.
+_HEADING_MARKS = {".md": "#", ".mdx": "#", ".markdown": "#", ".adoc": "=", ".asciidoc": "=", ".rdoc": "="}
+DOC_SUFFIXES = {*_HEADING_MARKS, ".rst", ".txt"}
+PROSE_NAMES = {"README", "CHANGELOG", "CHANGES", "HISTORY", "NEWS", "UPGRADING", "MIGRATION", "CONTRIBUTING"}
+DOC_DIRS = {"doc", "docs", "documentation"}
 MAX_SECTION_LINES = 60
 MIN_SECTION_CHARS = 120   # smaller sections are merged into the next one
 
-_HEADING = re.compile(r"^(#{1,4})\s+(.+?)\s*#*\s*$")
+_HEADINGS = {mark: re.compile(rf"^({mark}{{1,4}})\s+(.+?)\s*{mark}*\s*$") for mark in ("#", "=")}
 _FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def is_indexable_doc(path: str) -> bool:
     p = PurePosixPath(path)
-    if p.suffix.lower() not in DOC_SUFFIXES or is_test_path(path):
+    if is_test_path(path) or any(part in {"node_modules", ".github", "vendor"} for part in p.parts):
         return False
-    if p.suffix.lower() == ".txt":  # only top-level prose like README.txt, not data files
-        return p.stem.upper() in {"README", "CHANGELOG", "CHANGES", "HISTORY"}
-    return not any(part in {"node_modules", ".github"} for part in p.parts)
+    if p.suffix == "" or p.suffix.lower() == ".txt":  # prose only, not data files or scripts
+        in_docs = p.suffix != "" and any(part.lower() in DOC_DIRS for part in p.parts[:-1])
+        return p.stem.upper() in PROSE_NAMES or in_docs
+    return p.suffix.lower() in DOC_SUFFIXES
 
 
 def chunk_document(path: str, text: str) -> list[Chunk]:
     lines = text.splitlines()
-    if PurePosixPath(path).suffix.lower() in {".md", ".mdx"}:
-        sections = _markdown_sections(lines)
+    mark = _HEADING_MARKS.get(PurePosixPath(path).suffix.lower())
+    if mark:
+        sections = _heading_sections(lines, _HEADINGS[mark])
     else:
         sections = [(None, 1, len(lines))]
 
@@ -44,7 +50,7 @@ def chunk_document(path: str, text: str) -> list[Chunk]:
     return chunks
 
 
-def _markdown_sections(lines: list[str]) -> list[tuple[str | None, int, int]]:
+def _heading_sections(lines: list[str], heading_pattern: re.Pattern) -> list[tuple[str | None, int, int]]:
     """Return (breadcrumb, start_line, end_line) per heading section, 1-based inclusive."""
     sections, trail = [], []
     current_title, current_start, in_fence = None, 1, False
@@ -52,7 +58,7 @@ def _markdown_sections(lines: list[str]) -> list[tuple[str | None, int, int]]:
         if _FENCE.match(line):
             in_fence = not in_fence
             continue
-        match = None if in_fence else _HEADING.match(line)
+        match = None if in_fence else heading_pattern.match(line)
         if not match:
             continue
         if i > current_start:
