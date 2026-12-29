@@ -127,7 +127,19 @@ export default function Turn({ turn }) {
     <article className="turn">
       <div className="question">{turn.question}</div>
 
-      <Trace steps={turn.steps} running={running} />
+      {turn.saved && (
+        <div className="muted small">Saved answer from the evaluation run ({result.model}), not generated just now.</div>
+      )}
+
+      {turn.searching && running && <div className="muted small">Searching…</div>}
+      {turn.evidence && (
+        <div className="answer">
+          <p className="muted small">Best matches from the index. This is search only, so there is no written answer.</p>
+          {turn.evidence.length ? <Sources citations={turn.evidence} /> : <p>Nothing found.</p>}
+        </div>
+      )}
+
+      {!turn.searching && <Trace steps={turn.steps} running={running} />}
 
       {turn.status === 'error' && <div className="answer error-text">{turn.error}</div>}
 

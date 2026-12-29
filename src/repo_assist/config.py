@@ -23,6 +23,7 @@ class Settings:
     model_cache_dir: Path
     qdrant_url: str | None
     api_token: str | None
+    public: bool = False
 
     @property
     def db_path(self) -> Path:
@@ -60,4 +61,6 @@ def get_settings() -> Settings:
         # Vector search backend: Qdrant at this URL (e.g. http://localhost:6333), else exact in-process search.
         qdrant_url=os.environ.get("REPO_ASSIST_QDRANT_URL") or None,
         api_token=os.environ.get("REPO_ASSIST_API_TOKEN") or None,
+        # A server open to strangers: visitors bring their own model key, and nobody can add repositories.
+        public=os.environ.get("REPO_ASSIST_PUBLIC", "").lower() in ("1", "true", "yes"),
     )

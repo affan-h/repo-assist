@@ -1,4 +1,16 @@
 const TOKEN_KEY = 'repo-assist-token';
+const MODEL_KEY = 'repo-assist-model';
+
+// The visitor's own provider key. sessionStorage: gone when the tab closes, never sent anywhere but with a question.
+export const loadCredentials = () => JSON.parse(sessionStorage.getItem(MODEL_KEY) ?? 'null');
+export const saveCredentials = (c) => sessionStorage.setItem(MODEL_KEY, JSON.stringify(c));
+export const clearCredentials = () => sessionStorage.removeItem(MODEL_KEY);
+
+function modelHeaders() {
+  const c = loadCredentials();
+  if (!c) return {};
+  return { 'X-Model-Provider': c.provider, 'X-Model-Key': c.key, ...(c.model ? { 'X-Model-Name': c.model } : {}) };
+}
 
 /** fetch with the API token, asking for it once if the server requires one (REPO_ASSIST_API_TOKEN). */
 async function apiFetch(path, options = {}) {
@@ -6,7 +18,7 @@ async function apiFetch(path, options = {}) {
     const token = sessionStorage.getItem(TOKEN_KEY);
     return fetch(path, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers },
     });
   };
   const res = await send();
@@ -31,6 +43,13 @@ async function request(path, options = {}) {
   return res.json();
 }
 
+export const getConfig = () => request('/api/config');
+
+export const getExamples = (repoId) => request(`/api/repos/${encodeURIComponent(repoId)}/examples`);
+
+export const searchEvidence = (repoId, question) =>
+  request(`/api/repos/${encodeURIComponent(repoId)}/search`, { method: 'POST', body: JSON.stringify({ question }) });
+
 export const listRepos = () => request('/api/repos');
 
 export const checkFreshness = (repoId) => request(`/api/repos/${encodeURIComponent(repoId)}/freshness`);
@@ -45,6 +64,7 @@ export const ingestRepo = (url, ref) =>
 export async function askStream(repoId, question, onEvent, signal) {
   const res = await apiFetch(`/api/repos/${encodeURIComponent(repoId)}/ask/stream`, {
     method: 'POST',
+    headers: modelHeaders(),
     body: JSON.stringify({ question }),
     signal,
   });

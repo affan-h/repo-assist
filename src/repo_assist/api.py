@@ -6,6 +6,13 @@
     GET  /api/repos/{id}/freshness      is the index behind the branch or tag it was built from?
     POST /api/repos/{id}/ask            answer {question} as JSON
     POST /api/repos/{id}/ask/stream     same, as server-sent events (tool calls live, then the answer)
+    POST /api/repos/{id}/search         the evidence for {question}, without a language model
+    GET  /api/repos/{id}/examples       saved answers to sample questions
+    GET  /api/config                    what this server allows, and the model providers a visitor can use
+
+`ask` uses the server's own model, or the visitor's if the request has X-Model-Provider and
+X-Model-Key (and optionally X-Model-Name). With REPO_ASSIST_PUBLIC=1 the server's own model is
+never used and repositories can't be added, so strangers can't spend its owner's quota.
 
 Set REPO_ASSIST_API_TOKEN to require `Authorization: Bearer <token>` on every /api route
 except /api/health. Do that before exposing the server beyond your own machine: anyone who
@@ -20,6 +27,8 @@ import secrets
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -27,11 +36,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import AgentRunError, ModelHTTPError, UserError
 
-from repo_assist import agent, ingest, store
+from repo_assist import agent, ingest, retrieval, store
 from repo_assist.claude_cli import ClaudeCliError, ClaudeCliLimit
 from repo_assist.config import get_settings
 from repo_assist.ingest.git import parse_repo_url, upstream_sha
 from repo_assist.retry import is_daily_quota
+from repo_assist.visitor import PROVIDERS, BadCredentials, visitor_model
 
 log = logging.getLogger(__name__)
 
@@ -75,8 +85,25 @@ async def protect(request: Request, call_next):
     return response
 
 
-def describe_failure(exc: Exception) -> tuple[int, str]:
+def _visitor_failure(exc: Exception) -> tuple[int, str]:
+    """The same for a visitor's own key: what to fix is on their side, not in the server's settings."""
+    if isinstance(exc, ModelHTTPError):
+        if exc.status_code in (401, 403) or "API key not valid" in str(exc.body):
+            return 502, "Your provider rejected the API key. Check it in the model settings."
+        if exc.status_code == 404:
+            return 502, "Your provider doesn't offer that model to this key. Try another model name."
+        if exc.status_code == 429:
+            return 503, "Your provider says this key is over its rate limit or out of credit."
+        return 502, f"Your model provider returned an error (HTTP {exc.status_code}). Check the model name and your credit."
+    if isinstance(exc, AgentRunError):
+        return 502, "Your model provider could not be reached or gave an unusable response."
+    return 500, "Something went wrong while answering."
+
+
+def describe_failure(exc: Exception, visitor: bool = False) -> tuple[int, str]:
     """HTTP status and a message a user can act on for a failed answer."""
+    if visitor:
+        return _visitor_failure(exc)
     if isinstance(exc, ModelHTTPError):
         if is_daily_quota(exc):
             return 503, "The model provider's daily quota is used up. Try again tomorrow or configure another model."
@@ -127,6 +154,56 @@ def _run_ingest(repo_id: str, ref: str | None) -> None:
         log.exception("Ingestion of %s failed", repo_id)
 
 
+MAX_ANSWERS = 4  # at once, on a public server
+_answering = 0
+
+
+def _request_model(request: Request):
+    """The visitor's model, or None for the server's own."""
+    provider, key = request.headers.get("x-model-provider"), request.headers.get("x-model-key")
+    if key:
+        try:
+            return visitor_model(provider or "", key.strip(), (request.headers.get("x-model-name") or "").strip() or None)
+        except BadCredentials as exc:
+            raise HTTPException(400, str(exc)) from None
+    if get_settings().public:
+        raise HTTPException(400, "Add your own model API key to ask new questions. "
+                                 "The saved answers and evidence search work without one.")
+    return None
+
+
+async def _answer(repo_id: str, question: str, model, **kwargs):
+    global _answering
+    if get_settings().public and _answering >= MAX_ANSWERS:
+        raise HTTPException(503, "The demo is busy. Try again in a minute.")
+    _answering += 1
+    try:
+        return await agent.answer(repo_id, question, model=model, **kwargs)
+    finally:
+        _answering -= 1
+
+
+def _failure(exc: Exception, model) -> tuple[int, str]:
+    if isinstance(exc, HTTPException):
+        return exc.status_code, exc.detail
+    if model is not None:  # provider errors can quote part of the key, so log only what kind it was
+        log.error("Answering with a visitor's key failed: %s %s", type(exc).__name__, getattr(exc, "status_code", ""))
+    else:
+        log.error("Answering failed", exc_info=exc)
+    return describe_failure(exc, visitor=model is not None)
+
+
+@lru_cache
+def _examples() -> dict[str, list[dict]]:
+    path = Path(__file__).with_name("examples.json")
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+@app.get("/api/config")
+def config() -> dict:
+    return {"public": get_settings().public, "providers": {k: asdict(p) for k, p in PROVIDERS.items()}}
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -140,6 +217,8 @@ def list_repos() -> list[dict]:
 
 @app.post("/api/repos", status_code=202)
 def create_repo(req: IngestRequest) -> dict:
+    if get_settings().public:
+        raise HTTPException(403, "Repositories can't be added to the public demo. Run repo-assist yourself to index your own.")
     try:
         parse_repo_url(req.url)
     except ValueError as exc:
@@ -172,28 +251,28 @@ def freshness(repo_id: str) -> dict:
 
 
 @app.post("/api/repos/{repo_id}/ask")
-async def ask(repo_id: str, req: AskRequest) -> dict:
+async def ask(repo_id: str, req: AskRequest, request: Request) -> dict:
     _ready_or_409(repo_id)
+    model = _request_model(request)
     try:
-        result = await agent.answer(repo_id, req.question)
+        result = await _answer(repo_id, req.question, model)
     except Exception as exc:
-        log.exception("Answering failed")
-        status, message = describe_failure(exc)
-        raise HTTPException(status, message) from exc
+        status, message = _failure(exc, model)
+        raise HTTPException(status, message) from None
     return result.to_dict()
 
 
 @app.post("/api/repos/{repo_id}/ask/stream")
-async def ask_stream(repo_id: str, req: AskRequest) -> StreamingResponse:
+async def ask_stream(repo_id: str, req: AskRequest, request: Request) -> StreamingResponse:
     _ready_or_409(repo_id)
+    model = _request_model(request)
     queue: asyncio.Queue[dict] = asyncio.Queue()
 
     async def produce() -> None:
         try:
-            await agent.answer(repo_id, req.question, on_event=queue.put_nowait)
+            await _answer(repo_id, req.question, model, on_event=queue.put_nowait)
         except Exception as exc:  # surface model/API failures to the client
-            log.exception("Answering failed")
-            queue.put_nowait({"type": "error", "message": describe_failure(exc)[1]})
+            queue.put_nowait({"type": "error", "message": _failure(exc, model)[1]})
         finally:
             queue.put_nowait({"type": "done"})
 
@@ -210,6 +289,22 @@ async def ask_stream(repo_id: str, req: AskRequest) -> StreamingResponse:
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/repos/{repo_id}/search")
+def search(repo_id: str, req: AskRequest) -> dict:
+    """The passages retrieval finds for a question. No language model, so it costs nothing."""
+    repo = _ready_or_409(repo_id)
+    hits = (retrieval.search(repo_id, req.question, retrieval.CODE_KINDS, k=6)
+            + retrieval.search_history(repo_id, req.question, k=6))
+    return {"citations": [asdict(c) for c in agent.cite_hits(repo, hits)]}
+
+
+@app.get("/api/repos/{repo_id}/examples")
+def examples(repo_id: str) -> list[dict]:
+    """Saved answers, only if they were written about the commit that is indexed here."""
+    repo = _ready_or_409(repo_id)
+    return [e for e in _examples().get(repo_id, []) if e["commit_sha"] == repo["commit_sha"]]
 
 
 if FRONTEND_DIR.is_dir():

@@ -1,0 +1,21 @@
+# The free public demo on Render: https://render.com/docs/blueprint-spec
+# Holds no secrets. Visitors use their own model keys (REPO_ASSIST_PUBLIC); saved answers and search need none.
+services:
+  - type: web
+    name: repo-assist
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: REPO_ASSIST_PUBLIC
+        value: "1"
+      - key: REPO_ASSIST_DATA_DIR
+        value: /home/app/demo
+      # Also passed to the Docker build, which downloads the prebuilt index. Update both together.
+      - key: DEMO_BUNDLE_URL
+        value: https://github.com/affan-h/repo-assist/releases/download/demo-index-1/repo-assist-demo.tar.gz
+      - key: DEMO_BUNDLE_SHA256
+        value: 2cb0a5f5ff499b2953d24d3ee076b81b60a70b2e3948b2deb7199c83103b29b4

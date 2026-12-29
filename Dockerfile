@@ -35,6 +35,15 @@ USER app
 RUN python -c "from repo_assist.embeddings import get_embedder; get_embedder()" \
     && python -c "import tree_sitter_language_pack as p; from repo_assist.ingest.code import SYMBOL_LANGUAGES as L; p.download(L)"
 
+# Public demo only: bake in a ready-made index (evals/build_demo_bundle.py). See render.yaml.
+ARG DEMO_BUNDLE_URL=""
+ARG DEMO_BUNDLE_SHA256=""
+RUN if [ -n "$DEMO_BUNDLE_URL" ]; then \
+        python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/demo.tar.gz')" "$DEMO_BUNDLE_URL" \
+        && echo "$DEMO_BUNDLE_SHA256  /tmp/demo.tar.gz" | sha256sum -c - \
+        && tar -xzf /tmp/demo.tar.gz -C /home/app && rm /tmp/demo.tar.gz; \
+    fi
+
 VOLUME /data
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s \

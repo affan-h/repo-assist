@@ -5,37 +5,37 @@ or *why* it was designed that way. Answers cite the lines, commits, issues, PRs,
 they came from. Code checks that every citation points at something the model was actually shown, and that
 quoted reasons are verbatim. If it doesn't find the evidence, it is told to say so.
 
-![repo-assist answering a question about go-chi/chi: live tool calls, a cited answer, a verified quote and its sources](docs/demo.gif)
+![An answer about p-ranav/argparse in the web UI, with verified quotes and linked sources](docs/demo.jpg)
 
 ```text
 $ repo-assist ask httpx "Why was sync support dropped in httpx 0.8?"
-  -> search_history(query='sync support httpx 0.8')
-     8 results
-  -> read_thread(ref='PR#544')
-     Drop sync (chars 0-1317 of 1317)
+  -> read_thread(ref='release:v0.8.0')
+  -> search_history(query='drop sync client support, async only, 0.8')
   -> read_thread(ref='issue#522')
-     Discussion about dropping sync support. (chars 0-6000 of 30000)
+  -> read_thread(ref='PR#544')
+  [...]
+  29.6s, 5 LLM calls, 7 tool calls, 46632 tokens
 
-  16.5s, 5 LLM calls, 3 tool calls, 21446 tokens
+  The sync API was removed in 0.8.0 (November 27, 2019) so the maintainers could rethink how to support
+  both sync and async, rather than keep the design they had [1].
 
-  In httpx 0.8, sync support was dropped so that the project could focus exclusively on providing an
-  async client and simplify the codebase [issue#587, PR#544].
+  - **Code complexity:** PR #544 says providing both through subclassing had produced parallel classes
+    (`BaseRequest`/`AsyncRequest`, `Client`/`AsyncClient`, `Dispatcher`/`AsyncDispatcher` and so on) that made
+    the codebase hard to follow [2].
+  - **Focus for 1.0:** The author wanted to slim down for a tight 1.0 and get asyncio and trio support solid
+    first. [...]
 
-  According to the maintainers, maintaining both sync and async support resulted in awkward subclasses
-  and abstractions (such as `BaseRequest`, `BaseResponse`, `AsyncRequest`, `AsyncResponse`, `Client`,
-  `AsyncClient`, and separate dispatchers), complex bridging code, and differing type annotations [...]
-
-  > "Subclassing in order to provide sync+async, leaading to BaseRequest, BaseResponse, AsyncRequest,
-  >  AsyncResponse, Request, Response, Client, AsyncClient, Dispatcher, AsyncDispatcher just *doesn't*
-  >  feel legible when getting to grips with any particular part of the codebase. [...]"  (PR#544)
+  > "The synchronous API has been removed, in order to allow us to fundamentally change how we approach
+  >  supporting both sync and async variants."  (CHANGELOG.md:967-971)
 
 Sources:
-  [1] PR#544     https://github.com/encode/httpx/pull/544
-  [2] issue#522  https://github.com/encode/httpx/issues/522
-  [3] issue#587  https://github.com/encode/httpx/issues/587
+  [1] CHANGELOG.md:967-971  https://github.com/encode/httpx/blob/b5addb64.../CHANGELOG.md#L967-L971
+  [2] PR#544                https://github.com/encode/httpx/pull/544
+  [3] issue#522             https://github.com/encode/httpx/issues/522
+  [4] commit:ee37a762ef     https://github.com/encode/httpx/commit/ee37a762ef
 ```
 
-(Real output from the earlier Gemini version, line-wrapped and shortened where marked `[...]`; the quote's typo is the maintainer's.)
+(Real output with Claude Sonnet 5.6, line-wrapped and shortened where marked `[...]`.)
 
 It extracts symbols from code in **14 languages** (Python, JavaScript, TypeScript, Go, Java, Kotlin, Rust, C, C++, C#,
 Ruby, PHP, Swift, Scala). Other text source files are indexed as plain chunks. History comes from git and GitHub.
@@ -144,7 +144,10 @@ The indexed repository is untrusted input, and so is everything people wrote in 
   can't make the browser send data elsewhere. The agent's tools are read-only and local to the indexed repository.
 - The server listens on localhost. To expose it, set `REPO_ASSIST_API_TOKEN`; every API call then needs it as a
   bearer token. There are no user accounts and no per-user rate limits.
-- Questions and the excerpts the agent reads are sent to Anthropic. Check your plan's data settings before indexing
+- `REPO_ASSIST_PUBLIC=1` is for a demo open to strangers. The server's own model is never used, repositories can't be
+  added, and visitors send their own provider key with each question. The key stays in their browser tab, is used for that
+  request, and is never stored or logged. They still have to trust whoever runs the server.
+- Questions and the excerpts the agent reads are sent to Anthropic, or to the provider whose key you enter. Check your plan's data settings before indexing
   private code. With the CLI backend, Claude Code's own tools, settings and MCP servers are switched off, so indexed
   text can't make it act on your machine.
 
@@ -335,6 +338,15 @@ docker compose up --build   # app on http://localhost:8000, plus Qdrant for vect
 docker compose exec app repo-assist ingest go-chi/chi
 ```
 
+### Public demo
+
+`render.yaml` deploys a free demo on Render with four prebuilt repositories and no secrets. Without a key, visitors can
+open saved answers from the evaluation and search the evidence. With their own Claude, OpenAI or Gemini API key they
+can ask anything. The saved answers are ones the judge marked fully correct, so they don't show the average quality;
+the results table does. All evaluation scores are for Claude: other providers are supported but not measured in this version.
+
+`python evals/build_demo_bundle.py out.tar.gz` builds the index archive that `render.yaml` points to.
+
 ### Local
 
 ```bash
@@ -360,6 +372,12 @@ For frontend development, run `npm run dev` in `frontend/` (it proxies `/api` to
 | `GET` | `/api/repos/{id}/freshness` | Whether upstream has newer commits than the index |
 | `POST` | `/api/repos/{id}/ask` | `{"question": "..."}`: JSON answer with citations, quotes, trace and usage |
 | `POST` | `/api/repos/{id}/ask/stream` | Same, as server-sent events: `tool_call`, `tool_result`, `answer`, `done` |
+| `POST` | `/api/repos/{id}/search` | `{"question": "..."}`: the matching evidence, without a language model |
+| `GET` | `/api/repos/{id}/examples` | Saved answers to sample questions |
+| `GET` | `/api/config` | Whether this is a public demo, and the providers a visitor can use |
+
+To use your own key for one question, send `X-Model-Provider` (`anthropic`, `openai` or `google`), `X-Model-Key` and,
+optionally, `X-Model-Name`.
 
 Interactive docs are at `/docs`.
 
@@ -403,7 +421,7 @@ frontend/        React + Vite UI
 evals/           questions, human review, runner, report, judge + judge audit, retrieval ablation,
                  vector benchmark, statistics, LLM cache, rationale miner, results
 tests/           offline tests (fixture git repos, hash embedder, scripted models)
-docs/demo.gif    the UI answering a question
+docs/demo.jpg    the UI showing an answer
 ```
 
 ## Limitations

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ModelPanel from './ModelPanel.jsx';
 
 const STATUS_LABEL = { ready: 'Ready', ingesting: 'Indexing', queued: 'Queued', failed: 'Failed' };
 
@@ -38,7 +39,7 @@ function RepoItem({ repo, selected, onSelect }) {
   );
 }
 
-export default function Sidebar({ repos, selectedId, onSelect, onIngest }) {
+export default function Sidebar({ repos, selectedId, onSelect, onIngest, config, credentials, onCredentials }) {
   const [url, setUrl] = useState('');
   const [ref, setRef] = useState('');
   const [error, setError] = useState(null);
@@ -80,7 +81,19 @@ export default function Sidebar({ repos, selectedId, onSelect, onIngest }) {
         </ul>
       )}
 
-      <form className="ingest-form" onSubmit={submit}>
+      {config && <ModelPanel config={config} credentials={credentials} onChange={onCredentials} />}
+
+      {config?.public && (
+        <p className="muted small">
+          This is a public demo with fixed repositories. To index your own, run{' '}
+          <a href="https://github.com/affan-h/repo-assist" target="_blank" rel="noreferrer">
+            repo-assist
+          </a>{' '}
+          on your machine.
+        </p>
+      )}
+
+      {!config?.public && <form className="ingest-form" onSubmit={submit}>
         <h2 className="section-label">Add a repository</h2>
         <input
           value={url}
@@ -102,7 +115,7 @@ export default function Sidebar({ repos, selectedId, onSelect, onIngest }) {
         <p className="muted small">
           Indexes code, docs, commits, issues, PRs, discussions and releases. Small repos take a few minutes on CPU.
         </p>
-      </form>
+      </form>}
     </aside>
   );
 }

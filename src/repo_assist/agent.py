@@ -215,6 +215,13 @@ def _citations(repo: dict, refs: list[str], evidence: dict[str, Evidence]) -> li
     return citations
 
 
+def cite_hits(repo: dict, hits: list[retrieval.Hit]) -> list[Citation]:
+    """Search results in the form answers cite them."""
+    evidence = [hit_evidence(h) if h.path else Evidence(ref=h.ref, kind=h.kind, text=h.text[:1500], title=h.title)
+                for h in hits]
+    return [c for ev in evidence for c in _citations(repo, [ev.ref], {ev.ref: ev})]
+
+
 def _usage_dict(*usages) -> dict:
     usages = [u for u in usages if u is not None]
     return {key: sum(getattr(u, key) for u in usages)

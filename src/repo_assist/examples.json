@@ -1,0 +1,2699 @@
+{
+ "argparse": [
+  {
+   "id": "AP1",
+   "category": "why",
+   "commit_sha": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+   "model": "claude-sonnet-5-6",
+   "question": "Why does this library terminate the whole program after printing `--help`, even though that skips destructors?",
+   "answer": "It is a deliberate default, and the maintainer acknowledged the destructor cost when discussing it [1].\n\n- **Python parity:** the API is largely modelled on Python's `argparse`, which exits after printing help. In PR#251, which proposed replacing `std::exit` with an exception, the maintainer gave this as one of the reasons and agreed that skipping destructors is bad [1]. That PR was closed without merging [1].\n- **Keeping basic use simple:** another participant, skrobinson, opposed the change because every program would then have to catch an exception for non-error usage. They argued that programs needing special cleanup should override `--help` and `--version` [1]. In issue#112 they also said `--help` and `--version` are not errors, and that exiting is what users of similar libraries expect [2].\n- **Opt-out:** the maintainer proposed a constructor flag instead of a new exception type [1]. It exists now as `exit_on_default_arguments` (default `true`). With `false`, help or version is printed and the program carries on [3][4]. In that case your code has to check for `--help` or `--version` and return normally if you want to stop there [3][4].\n\nThe built-in `-h/--help` and `-v/--version` actions call `std::exit(0)` when that flag is true [3]. Critics in both threads argued that this default breaks RAII [1][2].",
+   "abstained": false,
+   "quotes": [
+    {
+     "ref": "PR#251",
+     "quote": "One of the reasons why this library chooses to exit after printing help is because Python's [argparse](https://docs.python.org/3/library/argparse.html#help) exits after printing help. As you can imagine, much of the API is designed based on Python's argparse."
+    },
+    {
+     "ref": "PR#251",
+     "quote": "This requires every program without overridden \"--help\" and \"--version\" to explicitly handle an exception for non-exceptional usage. The current behavior is to let basic users focus on their arguments and allow advanced users to override the default handlers for advanced needs."
+    }
+   ],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "exit\\(|exit_on_default|default_arguments",
+      "path_glob": null
+     },
+     "summary": "50 matches"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "std::exit after --help skips destructors"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "issue#112",
+      "offset": 0
+     },
+     "summary": "Argparse should not call `exit()` (chars 0-4010 of 4010)"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "PR#251",
+      "offset": 0
+     },
+     "summary": "Proposed update to remove RAII problem (chars 0-6000 of 14884)"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 1690,
+      "end_line": 1722
+     },
+     "summary": "lines 1690-1722 of 2709"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "README.md",
+      "start_line": 706,
+      "end_line": 722
+     },
+     "summary": "lines 706-722 of 1492"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 6,
+    "input_tokens": 35770,
+    "output_tokens": 1958
+   },
+   "latency_s": 28.63,
+   "error": null,
+   "citations": [
+    {
+     "ref": "PR#251",
+     "kind": "pr",
+     "url": "https://github.com/p-ranav/argparse/pull/251",
+     "title": "Proposed update to remove RAII problem",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Proposed update to remove RAII problem\nPR#251 by @trick2011 on 2022-12-16 (closed without merge)\n\nI propose the removal of the use of `std::exit`. It's usage breaks RAII which is not mentioned in the documentation.\r\n\r\nAs for the addition of the exception, during parsing we already require that the user catches several exceptions thus the whole `try/catch` harness is already there for a proper program. Adding a catch clause for the new `NormalProgramTermination` is a bit bulky but doesn't break RAII and is explicit on that the program should terminate in normal usage.\n\n--- comment by @skrobinson ---\nI disagree with this change. This requires every program without overridden \"--help\" and \"--version\" to explicitly handle an exception for non-exceptional usage. The current behavior is to let basic users focus on their arguments and allow advanced users to override the default handlers for advanced needs.\r\n\r\nYes, `std::exit` does not call dtors, etc. But, I would argue that if someone has special clean-up procedures they should be overriding the `--help` and `--version` defaults.\n\n--- comment by @trick2011 ---\nRAII is not a not special clean-up procedure and not executing dtors is a critical breakage with core functionality of C++. It at the very least should be explicitly clear that dtors might not be called in some execution paths of the library.\r\n\r\nMaybe the snippet below would be possible as a usage pattern. This allows termination without exceptions but doesn't do it by calli"
+    },
+    {
+     "ref": "issue#112",
+     "kind": "issue",
+     "url": "https://github.com/p-ranav/argparse/issues/112",
+     "title": "Argparse should not call `exit()`",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Argparse should not call `exit()`\nissue#112 by @KOLANICH on 2021-08-15\n\nInstead it should return control and provide the information about what had happenned in a structured way.\n\n--- comment by @skrobinson ---\n`std::exit` is only called if the default *--help* or *--version* arguments are used.  If you need to return from parsing these options in your program, could you override *-h* and *--help*? (See \"Users can override the help options\" in `test/test_help.cpp`.)\r\n\r\nExiting after *--help* seems standard among argument parsing libraries across several languages.  Having used a similar library in another language, I expect this behavior and\r\nrely on argparse to exit my command line program when *--help* is given.\n\n--- comment by @KOLANICH ---\n>`std::exit` is only called if the default `--help` or `--version` arguments are used.\r\n\r\nI mean exactly this.\r\n\r\n>Exiting after --help seems standard among argument parsing libraries across several languages. Having used a similar library in another language, I expect this behavior and\r\nrely on argparse to exit my command line program when --help is given.\r\n\r\nIn C++ only few libraries I saw do this. Most of them throw an exception a user must catch in `main` and then do `std::cout << arg_parsing_lib_object << std::endl; return 0;`\r\n\r\n> If you need to return from parsing these options in your program, could you override -h and --help? (See \"Users can override the help options\" in test/test_help.cpp.)\r\n\r\nThanks for the info, I will try a"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:1698-1722",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1698-L1722",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1698,
+     "end_line": 1722,
+     "snippet": "    if ((add_args & default_arguments::help) == default_arguments::help) {\n      add_argument(\"-h\", \"--help\")\n          .action([&](const auto & /*unused*/) {\n            os << help().str();\n            if (m_exit_on_default_arguments) {\n              std::exit(0);\n            }\n          })\n          .default_value(false)\n          .help(\"shows help message and exits\")\n          .implicit_value(true)\n          .nargs(0);\n    }\n    if ((add_args & default_arguments::version) == default_arguments::version) {\n      add_argument(\"-v\", \"--version\")\n          .action([&](const auto & /*unused*/) {\n            os << m_version << std::endl;\n            if (m_exit_on_default_arguments) {\n              std::exit(0);\n            }\n          })\n          .default_value(false)\n          .help(\"prints version information and exits\")\n          .implicit_value(true)\n          .nargs(0);"
+    },
+    {
+     "ref": "README.md:710-714",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/README.md#L710-L714",
+     "title": null,
+     "path": "README.md",
+     "start_line": 710,
+     "end_line": 714,
+     "snippet": "The default arguments can be used while disabling the default exit with these arguments. This forth argument to `ArgumentParser` (`exit_on_default_arguments`) is a bool flag with a default **true** value. The following call will retain `--help` and `--version`, but will not exit when those arguments are used.\n\n```cpp\nargparse::ArgumentParser program(\"test\", \"1.0\", default_arguments::all, false)\n```"
+    }
+   ]
+  },
+  {
+   "id": "AP6",
+   "category": "how",
+   "commit_sha": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+   "model": "claude-sonnet-5-6",
+   "question": "How does the parser treat a bare `--` on the command line?",
+   "answer": "The first lone `--` is treated as an end-of-options separator: it is removed, and later tokens are parsed as positionals even if they start with `-` [1][2]. So `prog -- --foo -bar baz` with a `.remaining()` positional `files` stores `--foo`, `-bar` and `baz` [3].\n\n**How it works**\n- `preprocess_arguments` finds the first `--`, records its index and erases it. A second `--` therefore stays as an ordinary value [2].\n- This happens only if `-` is one of the parser's prefix characters and no argument is named `--`. If you define `--` as an argument, it is parsed as that argument instead [2][4].\n- `parse_args_internal` treats every token at or after the recorded index as positional [5]. `parse_known_args_internal` does the same [6].\n\n**Edge cases where the separator is not fully honored (from reading the code; I didn't run these)** [2]\n- **Options before `--`:** an option's `consume` call isn't told where the separator was, and the `--` has already been erased [2][7]. A multi-value option can therefore take non-dash tokens that came after `--`. For example, in `--opt a -- b`, `b` can go to `--opt` if it accepts more values [8].\n- **Subcommands:** if the subcommand name comes before `--`, the child parser gets the remaining tokens with the `--` already gone [2][9]. In `prog sub -- -x`, the child would treat `-x` as an option.\n- **`name=value` tokens:** splitting happens before separator detection and covers all tokens. So `-- --foo=bar`, where `--foo` is a defined option, becomes two positionals, `--foo` and `bar` [10].\n\nThe README compares this to Python's `argparse` and says everything after `--` is positional. The cases above are exceptions to that statement [1].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "\"--\"|'--'|`--`",
+      "path_glob": null
+     },
+     "summary": "22 matches"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "bare -- end of options separator, remaining arguments treated as positional"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "test/test_positional_arguments.cpp",
+      "start_line": 300,
+      "end_line": 345
+     },
+     "summary": "lines 300-342 of 342"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "README.md",
+      "start_line": 820,
+      "end_line": 848
+     },
+     "summary": "lines 820-848 of 1492"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 1010,
+      "end_line": 1040
+     },
+     "summary": "lines 1010-1040 of 2709"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 2335,
+      "end_line": 2450
+     },
+     "summary": "lines 2335-2450 of 2709"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "preprocess_arguments|positional_only|forced_positional|separator",
+      "path_glob": "include/argparse/argparse.hpp"
+     },
+     "summary": "20 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 2442,
+      "end_line": 2591
+     },
+     "summary": "lines 2442-2591 of 2709"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 1036,
+      "end_line": 1150
+     },
+     "summary": "lines 1036-1150 of 2709"
+    }
+   ],
+   "usage": {
+    "requests": 5,
+    "tool_calls": 9,
+    "input_tokens": 58560,
+    "output_tokens": 3289
+   },
+   "latency_s": 37.52,
+   "error": null,
+   "citations": [
+    {
+     "ref": "README.md:825-825",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/README.md#L825-L825",
+     "title": null,
+     "path": "README.md",
+     "start_line": 825,
+     "end_line": 825,
+     "snippet": "Like Python's `argparse`, a lone `--` on the command line marks the end of optional arguments: everything after it is treated as positional, even if it looks like an optional argument (e.g., starts with `-`). The `--` itself is consumed and does not appear in any parsed values."
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2406-2421",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2406-L2421",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2406,
+     "end_line": 2421,
+     "snippet": "    // Detect a lone \"--\" separator: everything after it is forced to be\n    // parsed as positional, mirroring Python's argparse behaviour. Only\n    // applies when '-' is a legal prefix char and \"--\" isn't itself the\n    // name of a defined argument.\n    std::optional<std::size_t> separator_index;\n    if (m_prefix_chars.find('-') != std::string::npos &&\n        m_argument_map.find(\"--\") == m_argument_map.end()) {\n      auto separator_it = std::find(arguments.begin(), arguments.end(), \"--\");\n      if (separator_it != arguments.end()) {\n        separator_index = static_cast<std::size_t>(\n            std::distance(arguments.begin(), separator_it));\n        arguments.erase(separator_it);\n      }\n    }\n\n    return {arguments, separator_index};"
+    },
+    {
+     "ref": "test/test_positional_arguments.cpp:305-312",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/test/test_positional_arguments.cpp#L305-L312",
+     "title": null,
+     "path": "test/test_positional_arguments.cpp",
+     "start_line": 305,
+     "end_line": 312,
+     "snippet": "TEST_CASE(\"Parse positional arguments after -- separator\" *\n          test_suite(\"positional_arguments\")) {\n  argparse::ArgumentParser program(\"test\");\n  program.add_argument(\"files\").remaining();\n  program.parse_args({\"test\", \"--\", \"--foo\", \"-bar\", \"baz\"});\n  REQUIRE(program.get<std::vector<std::string>>(\"files\") ==\n          std::vector<std::string>{\"--foo\", \"-bar\", \"baz\"});\n}"
+    },
+    {
+     "ref": "test/test_positional_arguments.cpp:333-342",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/test/test_positional_arguments.cpp#L333-L342",
+     "title": null,
+     "path": "test/test_positional_arguments.cpp",
+     "start_line": 333,
+     "end_line": 342,
+     "snippet": "TEST_CASE(\"An argument explicitly named -- disables separator handling\" *\n          test_suite(\"positional_arguments\")) {\n  argparse::ArgumentParser program(\"test\");\n  program.add_argument(\"--\").flag();\n  program.add_argument(\"rest\").remaining();\n  program.parse_args({\"test\", \"--\", \"one\", \"two\"});\n  REQUIRE(program.get<bool>(\"--\") == true);\n  REQUIRE(program.get<std::vector<std::string>>(\"rest\") ==\n          std::vector<std::string>{\"one\", \"two\"});\n}"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2438-2443",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2438-L2443",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2438,
+     "end_line": 2443,
+     "snippet": "      const bool force_positional =\n          separator_index.has_value() &&\n          static_cast<std::size_t>(std::distance(std::begin(arguments), it)) >=\n              *separator_index;\n      if (force_positional ||\n          Argument::is_positional(current_argument, m_prefix_chars)) {"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2563-2568",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2563-L2568",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2563,
+     "end_line": 2568,
+     "snippet": "      const bool force_positional =\n          separator_index.has_value() &&\n          static_cast<std::size_t>(std::distance(std::begin(arguments), it)) >=\n              *separator_index;\n      if (force_positional ||\n          Argument::is_positional(current_argument, m_prefix_chars)) {"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2519-2522",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2519-L2522",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2519,
+     "end_line": 2522,
+     "snippet": "      auto arg_map_it = m_argument_map.find(current_argument);\n      if (arg_map_it != m_argument_map.end()) {\n        auto argument = arg_map_it->second;\n        it = argument->consume(std::next(it), end, arg_map_it->first);"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:1073-1088",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1073-L1088",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1073,
+     "end_line": 1088,
+     "snippet": "    if ((dist = static_cast<std::size_t>(std::distance(start, end))) >=\n        num_args_min) {\n      if (num_args_max < dist) {\n        end = std::next(start, static_cast<typename Iterator::difference_type>(\n                                   num_args_max));\n      }\n      if (!m_accepts_optional_like_value && !force_positional) {\n        end = std::find_if(\n            start, end,\n            std::bind(is_optional, std::placeholders::_1, m_prefix_chars));\n        dist = static_cast<std::size_t>(std::distance(start, end));\n        if (dist < num_args_min) {\n          throw std::runtime_error(\"Too few arguments for '\" +\n                                   std::string(m_used_name) + \"'.\");\n        }\n      }"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2450-2458",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2450-L2458",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2450,
+     "end_line": 2458,
+     "snippet": "            // build list of remaining args\n            const auto unprocessed_arguments =\n                std::vector<std::string>(it, end);\n\n            // invoke subparser\n            m_is_parsed = true;\n            m_subparser_used[current_argument] = true;\n            return subparser_it->second->get().parse_args(\n                unprocessed_arguments);"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2388-2403",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2388-L2403",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2388,
+     "end_line": 2403,
+     "snippet": "      auto assign_char_pos = arg.find_first_of(m_assign_chars);\n\n      if (m_argument_map.find(arg) == m_argument_map.end() &&\n          argument_starts_with_prefix_chars(arg) &&\n          assign_char_pos != std::string::npos) {\n        // Get the name of the potential option, and check it exists\n        std::string opt_name = arg.substr(0, assign_char_pos);\n        if (m_argument_map.find(opt_name) != m_argument_map.end()) {\n          // This is the name of an option! Split it into two parts\n          arguments.push_back(std::move(opt_name));\n          arguments.push_back(arg.substr(assign_char_pos + 1));\n          continue;\n        }\n      }\n      // If we've fallen through to here, then it's a standard argument\n      arguments.push_back(arg);"
+    }
+   ]
+  },
+  {
+   "id": "AP8",
+   "category": "what",
+   "commit_sha": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+   "model": "claude-sonnet-5-6",
+   "question": "What happens when an option that was not marked repeatable is given twice on the command line?",
+   "answer": "At this commit there is no error: **the last occurrence wins**. For example, `--foo 1 --foo 2` gives `2`. `Argument::consume()` clears the stored values when a non-repeatable argument that was already used appears again [1]. The README says the same [2], and tests cover both a valued option and a repeated flag (`--verbose --verbose` stays `true`) [3].\n\n- **Actions run on every occurrence.** Only the argument's stored values are cleared, and the actions are then invoked again, so any side effects in a custom action happen each time [4].\n- **`store_into` with a vector or set, without `.append()`:** from reading the code (I didn't run it), the bound variable is only cleared while `m_is_used` is false. `--x a --x b` would therefore leave both `a` and `b` in your variable, even though the argument's own stored values were reset [1][5].\n- **To keep every value,** mark the option with `.append()` [6][3].\n- **Older versions may differ.** A 2025 bug report shows `--foo 1 --foo 1` failing with `Duplicate argument --foo` [7]. The commit that closes it is dated 2026-10-01 [8].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "duplicate argument error option used twice is_used repeatable"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "Duplicate argument|m_is_repeatable|m_is_used",
+      "path_glob": "include/argparse/argparse.hpp"
+     },
+     "summary": "26 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 1053,
+      "end_line": 1135
+     },
+     "summary": "lines 1053-1135 of 2709"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 785,
+      "end_line": 855
+     },
+     "summary": "lines 785-855 of 2709"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "Duplicate argument|repeated|more than once|twice|last occurrence|append\\(\\)",
+      "path_glob": null
+     },
+     "summary": "34 matches"
+    },
+    {
+     "tool": "code_history",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 1026,
+      "end_line": 1031
+     },
+     "summary": "7 commits"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "issue#405",
+      "offset": 0
+     },
+     "summary": "[BUG] Argparse does not handle argument de-duplication (chars 0-737 of 737)"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "README.md",
+      "start_line": 264,
+      "end_line": 268
+     },
+     "summary": "lines 264-268 of 1492"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "test/test_optional_arguments.cpp",
+      "start_line": 50,
+      "end_line": 100
+     },
+     "summary": "lines 50-100 of 229"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 9,
+    "input_tokens": 37415,
+    "output_tokens": 1878
+   },
+   "latency_s": 24.73,
+   "error": null,
+   "citations": [
+    {
+     "ref": "include/argparse/argparse.hpp:1026-1031",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1026-L1031",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1026,
+     "end_line": 1031,
+     "snippet": "    if (!m_is_repeatable && m_is_used && !dry_run) {\n      // Re-specifying a non-repeatable argument replaces its previous\n      // value(s) instead of erroring, matching most CLI parsers' \"last\n      // occurrence wins\" convention.\n      m_values.clear();\n    }"
+    },
+    {
+     "ref": "README.md:266-266",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/README.md#L266-L266",
+     "title": null,
+     "path": "README.md",
+     "start_line": 266,
+     "end_line": 266,
+     "snippet": "By default, repeating an optional argument on the command line simply replaces its previous value with the last one provided, e.g., `./main --foo 1 --foo 2` results in `--foo` being `2`. This matches the \"last occurrence wins\" behavior of most CLI parsers. If you instead want to gather every provided value, use `.append()`:"
+    },
+    {
+     "ref": "test/test_optional_arguments.cpp:61-84",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/test/test_optional_arguments.cpp#L61-L84",
+     "title": null,
+     "path": "test/test_optional_arguments.cpp",
+     "start_line": 61,
+     "end_line": 84,
+     "snippet": "TEST_CASE(\"Repeating a non-repeatable optional argument keeps the last value\" *\n          test_suite(\"optional_arguments\")) {\n  argparse::ArgumentParser program(\"test\");\n  program.add_argument(\"--foo\").default_value(1).scan<'i', int>();\n  program.parse_args({\"test\", \"--foo\", \"1\", \"--foo\", \"2\"});\n  REQUIRE(program.get<int>(\"--foo\") == 2);\n}\n\nTEST_CASE(\"Repeating a non-repeatable optional flag does not throw\" *\n          test_suite(\"optional_arguments\")) {\n  argparse::ArgumentParser program(\"test\");\n  program.add_argument(\"--verbose\").flag();\n  program.parse_args({\"test\", \"--verbose\", \"--verbose\"});\n  REQUIRE(program.get<bool>(\"--verbose\") == true);\n}\n\nTEST_CASE(\"Repeating an .append() argument still accumulates all values\" *\n          test_suite(\"optional_arguments\")) {\n  argparse::ArgumentParser program(\"test\");\n  program.add_argument(\"--foo\").append();\n  program.parse_args({\"test\", \"--foo\", \"1\", \"--foo\", \"2\"});\n  REQUIRE((program.get<std::vector<std::string>>(\"--foo\") ==\n          std::vector<std::string>{\"1\", \"2\"}));\n}"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:1060-1115",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1060-L1115",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1060,
+     "end_line": 1115,
+     "snippet": "    if (num_args_max == 0) {\n      if (!dry_run) {\n        m_values.emplace_back(m_implicit_value);\n        for(auto &action: m_actions) {\n          std::visit([&](const auto &f) { f({}); }, action);\n        }\n        if(m_actions.empty()){\n          std::visit([&](const auto &f) { f({}); }, m_default_action);\n        }\n        m_is_used = true;\n      }\n      return start;\n    }\n    if ((dist = static_cast<std::size_t>(std::distance(start, end))) >=\n        num_args_min) {\n      if (num_args_max < dist) {\n        end = std::next(start, static_cast<typename Iterator::difference_type>(\n                                   num_args_max));\n      }\n      if (!m_accepts_optional_like_value && !force_positional) {\n        end = std::find_if(\n            start, end,\n            std::bind(is_optional, std::placeholders::_1, m_prefix_chars));\n        dist = static_cast<std::size_t>(std::distance(start, end));\n        if (dist < num_args_min) {\n          throw std::runtime_error(\"Too few arguments for '\" +\n                                   std::string(m_used_name) + \"'.\");\n        }\n      }\n      struct ActionApply {\n        void operator()(valued_action &f) {\n          std::transform(first, last, std::back_inserter(self.m_values), f);\n        }\n\n        void operator()(void_action &f) {\n          std::for_each(first, last, f);\n          if (!self.m_default_value.has_value()) {\n            if (!self.m_accepts_optional_like_value) {\n              self.m_values.resize(\n                  static_cast<std::size_t>(std::distance(first, last)));\n            }\n          }\n        }\n\n        Iterator first, last;\n        Argument &self;\n      };\n      if (!dry_run) {\n        for(auto &action: m_actions) {\n          std::visit(ActionApply{start, end, *this}, action);\n        }\n        if(m_actions.empty()){\n          std::visit(ActionApply{start, end, *this}, m_default_action);\n        }\n        m_is_used = true;\n      }"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:789-847",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L789-L847",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 789,
+     "end_line": 847,
+     "snippet": "  auto &store_into(std::vector<std::string> &var) {\n    if (m_default_value.has_value()) {\n      var = std::any_cast<std::vector<std::string>>(m_default_value);\n    }\n    action([this, &var](const std::string &s) {\n      if (!m_is_used) {\n        var.clear();\n      }\n      m_is_used = true;\n      var.push_back(s);\n      return var;\n    });\n    return *this;\n  }\n\n  auto &store_into(std::vector<int> &var) {\n    if (m_default_value.has_value()) {\n      var = std::any_cast<std::vector<int>>(m_default_value);\n    }\n    action([this, &var](const std::string &s) {\n      if (!m_is_used) {\n        var.clear();\n      }\n      m_is_used = true;\n      var.push_back(details::parse_number<int, details::radix_10>()(s));\n      return var;\n    });\n    return *this;\n  }\n\n  auto &store_into(std::set<std::string> &var) {\n    if (m_default_value.has_value()) {\n      var = std::any_cast<std::set<std::string>>(m_default_value);\n    }\n    action([this, &var](const std::string &s) {\n      if (!m_is_used) {\n        var.clear();\n      }\n      m_is_used = true;\n      var.insert(s);\n      return var;\n    });\n    return *this;\n  }\n\n  auto &store_into(std::set<int> &var) {\n    if (m_default_value.has_value()) {\n      var = std::any_cast<std::set<int>>(m_default_value);\n    }\n    action([this, &var](const std::string &s) {\n      if (!m_is_used) {\n        var.clear();\n      }\n      m_is_used = true;\n      var.insert(details::parse_number<int, details::radix_10>()(s));\n      return var;\n    });\n    return *this;\n  }"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:849-852",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L849-L852",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 849,
+     "end_line": 852,
+     "snippet": "  auto &append() {\n    m_is_repeatable = true;\n    return *this;\n  }"
+    },
+    {
+     "ref": "issue#405",
+     "kind": "issue",
+     "url": "https://github.com/p-ranav/argparse/issues/405",
+     "title": "[BUG] Argparse does not handle argument de-duplication",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "[BUG] Argparse does not handle argument de-duplication\nissue#405 by @Jacobfaib on 2025-06-12\n\nTo reproduce:\n```c++\nint main(int argc, char *argv[])\n{\n  argparse::ArgumentParser program(\"program_name\");\n\n  program.add_argument(\"--foo\")\n         .default_value(1)  \n\n  try {\n    program.parse_args(argc, argv);\n  } catch (const std::exception& err) {\n    std::cerr << err.what() << std::endl;\n    std::cerr << program;\n    std::exit(1);\n  }\n}\n```\n```\n$ ./example --foo 1 --foo 1\nDuplicate argument --foo\n...\n```\nThe parser should simply accept the last value of the argument, to match the behavior of the majority of other argument parsers\n\n--- comment by @wanjiadenghuo111 ---\n亲，来信已经收到！祝你快乐！\n\n--- comment by @Jacobfaib ---\nrelated to #397"
+    },
+    {
+     "ref": "commit:dc6bd1ef9b",
+     "kind": "commit",
+     "url": "https://github.com/p-ranav/argparse/commit/dc6bd1ef9b",
+     "title": "Closes #405",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Closes #405\n\nAuthor: Pranav Srinivas Kumar\nDate: 2026-10-01T19:03:04-04:00\nFiles changed:\nREADME.md\ninclude/argparse/argparse.hpp\ntest/test_optional_arguments.cpp"
+    }
+   ]
+  },
+  {
+   "id": "AP10",
+   "category": "where",
+   "commit_sha": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+   "model": "claude-sonnet-5-6",
+   "question": "Where are mutually exclusive argument groups enforced, and which two violations are reported?",
+   "answer": "Mutually exclusive groups are enforced in `ArgumentParser::validate_parsed_arguments()` in `include/argparse/argparse.hpp`. It first calls `validate()` on each argument, then loops over `m_mutually_exclusive_groups` [1]. Both `parse_args` and `parse_known_args` call it after parsing [2].\n\nIt reports two violations, each as a `std::runtime_error`:\n\n1. **More than one argument from a group was used:** `Argument '<second>' not allowed with '<first>'`. \"First\" and \"second\" follow the order of the group's elements, not necessarily the order on the command line [3].\n2. **A required group had none of its arguments used:** `One of the arguments '<a>' or '<b>' is required`. This applies only when the group's `m_required` is set [4], which comes from the `required` flag of `add_mutually_exclusive_group` (default `false`) [5][6].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)mutually.exclusive|m_mutually",
+      "path_glob": "include/argparse/argparse.hpp"
+     },
+     "summary": "8 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 2250,
+      "end_line": 2320
+     },
+     "summary": "lines 2250-2320 of 2709"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "validate_parsed_arguments",
+      "path_glob": "include/argparse/argparse.hpp"
+     },
+     "summary": "3 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 1878,
+      "end_line": 1915
+     },
+     "summary": "lines 1878-1915 of 2709"
+    }
+   ],
+   "usage": {
+    "requests": 6,
+    "tool_calls": 4,
+    "input_tokens": 33542,
+    "output_tokens": 1539
+   },
+   "latency_s": 27.89,
+   "error": null,
+   "citations": [
+    {
+     "ref": "include/argparse/argparse.hpp:2277-2285",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2277-L2285",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2277,
+     "end_line": 2285,
+     "snippet": "  void validate_parsed_arguments() const {\n    // Check if all arguments are parsed\n    for ([[maybe_unused]] const auto &[unused, argument] : m_argument_map) {\n      argument->validate();\n    }\n\n    // Check each mutually exclusive group and make sure\n    // there are no constraint violations\n    for (const auto &group : m_mutually_exclusive_groups) {"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:1899-1914",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1899-L1914",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1899,
+     "end_line": 1914,
+     "snippet": "  void parse_args(const std::vector<std::string> &arguments) {\n    parse_args_internal(arguments);\n    validate_parsed_arguments();\n  }\n\n  /* Call parse_known_args_internal - which does all the work\n   * Then, validate the parsed arguments\n   * This variant is used mainly for testing\n   * @throws std::runtime_error in case of any invalid argument\n   */\n  std::vector<std::string>\n  parse_known_args(const std::vector<std::string> &arguments) {\n    auto unknown_arguments = parse_known_args_internal(arguments);\n    validate_parsed_arguments();\n    return unknown_arguments;\n  }"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2285-2298",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2285-L2298",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2285,
+     "end_line": 2298,
+     "snippet": "    for (const auto &group : m_mutually_exclusive_groups) {\n      auto mutex_argument_used{false};\n      Argument *mutex_argument_it{nullptr};\n      for (Argument *arg : group.m_elements) {\n        if (!mutex_argument_used && arg->m_is_used) {\n          mutex_argument_used = true;\n          mutex_argument_it = arg;\n        } else if (mutex_argument_used && arg->m_is_used) {\n          // Violation\n          throw std::runtime_error(\"Argument '\" + arg->get_usage_full() +\n                                   \"' not allowed with '\" +\n                                   mutex_argument_it->get_usage_full() + \"'\");\n        }\n      }"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:2300-2317",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L2300-L2317",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 2300,
+     "end_line": 2317,
+     "snippet": "      if (!mutex_argument_used && group.m_required) {\n        // at least one argument from the group is\n        // required\n        std::string argument_names{};\n        std::size_t i = 0;\n        std::size_t size = group.m_elements.size();\n        for (Argument *arg : group.m_elements) {\n          if (i + 1 == size) {\n            // last\n            argument_names += std::string(\"'\") + arg->get_usage_full() + std::string(\"' \");\n          } else {\n            argument_names += std::string(\"'\") + arg->get_usage_full() + std::string(\"' or \");\n          }\n          i += 1;\n        }\n        throw std::runtime_error(\"One of the arguments \" + argument_names +\n                                 \"is required\");\n      }"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:1802-1802",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1802-L1802",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1802,
+     "end_line": 1802,
+     "snippet": "  MutuallyExclusiveGroup &add_mutually_exclusive_group(bool required = false) {"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:1803-1803",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L1803-L1803",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 1803,
+     "end_line": 1803,
+     "snippet": "    m_mutually_exclusive_groups.emplace_back(*this, required);"
+    }
+   ]
+  },
+  {
+   "id": "AP11",
+   "category": "unanswerable",
+   "commit_sha": "7d093f8e1201db2dded2eee94de77665698ee9dc",
+   "model": "claude-sonnet-5-6",
+   "question": "Which method makes an option fall back to an environment variable when it is missing from the command line?",
+   "answer": "I found no method that does this at this commit. A search of all tracked files for `getenv` and other environment-variable names showed no library code that reads the environment, only a CI workflow step and a README table heading [1][2].\n\nThe closest option is `Argument::default_value`, which stores a fallback value that you supply yourself [3]. As a workaround (my suggestion, not a documented feature), read the variable with `std::getenv` and pass the result to `default_value`. Check for a null pointer first, and convert the value to the type you will `get<T>()` [3].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "getenv|\\.env\\(|Argument &env",
+      "path_glob": null
+     },
+     "summary": "0 matches"
+    },
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "fall back to environment variable when argument not provided on command line"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)getenv|environ|env_var|envvar|from_env|secure_getenv|_dupenv",
+      "path_glob": null
+     },
+     "summary": "2 matches"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "environment variable fallback for option default value"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "find_symbol",
+     "args": {
+      "name": "Argument.default_value"
+     },
+     "summary": "0 definitions, 12 call sites"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "Argument &(default_value|implicit_value|required|action|default_from\\w*)\\(",
+      "path_glob": "include/argparse/argparse.hpp"
+     },
+     "summary": "4 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "include/argparse/argparse.hpp",
+      "start_line": 673,
+      "end_line": 690
+     },
+     "summary": "lines 673-690 of 2709"
+    }
+   ],
+   "usage": {
+    "requests": 7,
+    "tool_calls": 7,
+    "input_tokens": 67654,
+    "output_tokens": 1479
+   },
+   "latency_s": 32.79,
+   "error": null,
+   "citations": [
+    {
+     "ref": ".github/workflows/tidy-analysis-stage-02.yml:41-41",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/.github/workflows/tidy-analysis-stage-02.yml#L41-L41",
+     "title": null,
+     "path": ".github/workflows/tidy-analysis-stage-02.yml",
+     "start_line": 41,
+     "end_line": 41,
+     "snippet": "    - name: Set environment variables"
+    },
+    {
+     "ref": "README.md:1482-1482",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/README.md#L1482-L1482",
+     "title": null,
+     "path": "README.md",
+     "start_line": 1482,
+     "end_line": 1482,
+     "snippet": "| Compiler             | Standard Library | Test Environment   |"
+    },
+    {
+     "ref": "include/argparse/argparse.hpp:673-688",
+     "kind": "code",
+     "url": "https://github.com/p-ranav/argparse/blob/7d093f8e1201db2dded2eee94de77665698ee9dc/include/argparse/argparse.hpp#L673-L688",
+     "title": null,
+     "path": "include/argparse/argparse.hpp",
+     "start_line": 673,
+     "end_line": 688,
+     "snippet": "  template <typename T> Argument &default_value(T &&value) {\n    m_num_args_range = NArgsRange{0, m_num_args_range.get_max()};\n    m_default_value_repr = details::repr(value);\n\n    if constexpr (std::is_convertible_v<T, std::string_view>) {\n      m_default_value_str = std::string{std::string_view{value}};\n    } else if constexpr (details::can_invoke_to_string<T>::value) {\n      m_default_value_str = std::to_string(value);\n    }\n\n    m_default_value = std::forward<T>(value);\n    return *this;\n  }\n\n  Argument &default_value(const char *value) {\n    return default_value(std::string(value));"
+    }
+   ]
+  }
+ ],
+ "roda": [
+  {
+   "id": "RO1",
+   "category": "why",
+   "commit_sha": "b102e9ac646a49c47eb99c8774ad3c261d1589ec",
+   "model": "claude-sonnet-5-6",
+   "question": "Why did the sessions plugin stop compressing large sessions by default?",
+   "answer": "Compression was turned off by default to remove the risk of compression ratio attacks, where an application stores both sensitive data and user-submitted data in the session [1][2].\n\n- The commit message says the default post-compression padding already mitigates these attacks, and that the average application doesn't store both kinds of data in the session. The maintainer still considered it best to eliminate the possibility [1].\n- The change shipped in 3.11.0. It disabled the previous default of compressing sessions over 128 bytes, and you could still opt in by setting `:gzip_over` to an integer [2].\n- Later, a 2026 commit deprecated session compression altogether, calling it a bad idea that should not have been added [3]. At this commit, passing `:gzip_over` warns that compression support will be removed in Roda 4 [4].",
+   "abstained": false,
+   "quotes": [
+    {
+     "ref": "commit:f1d89fb170",
+     "quote": "If the application puts user-derived data in the session, and is\nstoring sensitive data in the session, then compression is a bad\nidea from a security perspective as it allows for compression\nratio attacks."
+    },
+    {
+     "ref": "doc/release_notes/3.11.0.txt:21-30",
+     "quote": "This change is being made to avoid possible compression ratio\n  attacks"
+    }
+   ],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "sessions plugin gzip compression threshold for large sessions, gzip_over option"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "sessions plugin stop compressing large sessions by default gzip"
+     },
+     "summary": "8 results"
+    }
+   ],
+   "usage": {
+    "requests": 2,
+    "tool_calls": 2,
+    "input_tokens": 13570,
+    "output_tokens": 692
+   },
+   "latency_s": 9.83,
+   "error": null,
+   "citations": [
+    {
+     "ref": "commit:f1d89fb170",
+     "kind": "commit",
+     "url": "https://github.com/jeremyevans/roda/commit/f1d89fb170",
+     "title": "Disable default compression of sessions over 128 bytes in the sessions plugin",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Disable default compression of sessions over 128 bytes in the sessions plugin\n\nIf the application puts user-derived data in the session, and is\nstoring sensitive data in the session, then compression is a bad\nidea from a security perspective as it allows for compression\nratio attacks. Compression ratio attacks are mitigated by the\ndefault padding post-compression of random data, and the average\napplication does not store both sensitive data and user-derived\ndata in the session, but it's best to eliminate the possibility.\n\nApplications can still enable compression by setting :gzip_over\nto an integer.\n\nThis change doesn't affect backwards compatibility, as compressed\nsessions will still be decrypted, and there is no security risk\nthere.\n\nAuthor: Jeremy Evans\nDate: 2018-08-06T23:10:32-07:00\nFiles changed:\nCHANGELOG\nlib/roda/plugins/sessions.rb\nspec/plugin/sessions_spec.rb"
+    },
+    {
+     "ref": "doc/release_notes/3.11.0.txt:21-30",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/doc/release_notes/3.11.0.txt#L21-L30",
+     "title": null,
+     "path": "doc/release_notes/3.11.0.txt",
+     "start_line": 21,
+     "end_line": 30,
+     "snippet": "  * session\n  * hooks\n\n* Default compression of sessions over 128 bytes in length has been\n  disabled in the sessions plugin.  Compression of sessions must now\n  be manually enabled if it is desired by setting :gzip_over to an\n  integer.\n\n  This change is being made to avoid possible compression ratio\n  attacks if both sensitive data and user-submitted data are stored in"
+    },
+    {
+     "ref": "commit:4ce7f95b6f",
+     "kind": "commit",
+     "url": "https://github.com/jeremyevans/roda/commit/4ce7f95b6f",
+     "title": "Deprecate upgrading rack sessions and compressed sessions in the sessions plugin",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Deprecate upgrading rack sessions and compressed sessions in the sessions plugin\n\nUpgrading rack sessions doesn't work with the current rack-session\ngem. Compressed sessions were a bad idea that should not have been\nadded, and were quickly disabled by default after 1 release.\n\nAuthor: Jeremy Evans\nDate: 2026-08-08T22:43:44-07:00\nFiles changed:\nCHANGELOG\nlib/roda/plugins/sessions.rb\nspec/plugin/sessions_spec.rb"
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:212-214",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L212-L214",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 212,
+     "end_line": 214,
+     "snippet": "        if opts.has_key?(:gzip_over)\n          RodaPlugins.warn(\"Support for compressing session data will be removed in Roda 4, remove the gzip_over argument.\", uplevel: 1)\n        end"
+    }
+   ]
+  },
+  {
+   "id": "RO8",
+   "category": "what",
+   "commit_sha": "b102e9ac646a49c47eb99c8774ad3c261d1589ec",
+   "model": "claude-sonnet-5-6",
+   "question": "What does calling `r.redirect` with no path do for a GET request, and what for a POST?",
+   "answer": "Calling `r.redirect` with no path uses `default_redirect_path` as the path [1].\n\n- **GET:** it raises `RodaError` with the message \"must provide path argument to redirect for get requests\". No redirect is sent. The code comment says this is because redirecting to the current path could easily create an infinite redirect [2].\n\n- **POST** (and any other non-GET request): it redirects to the current path (`self.path`), so the client follows with a GET to the same location. If that path starts with `//`, it redirects to `/` instead, to avoid a protocol-relative redirect [2]. The status defaults to 302, and `r.redirect` halts the request by throwing `:halt` with the finished response [1][2].\n\nThe `status_303` plugin changes the default status for non-GET requests to 303, except when the HTTP version is 1.0, 0.9 or unknown, where it stays 302 [3].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "def redirect\\b|def default_redirect|redirect_path|def default_redirect_status",
+      "path_glob": "lib/**/*.rb"
+     },
+     "summary": "11 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/request.rb",
+      "start_line": 280,
+      "end_line": 310
+     },
+     "summary": "lines 280-310 of 740"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/plugins/status_303.rb",
+      "start_line": 1,
+      "end_line": 120
+     },
+     "summary": "lines 1-34 of 34"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/request.rb",
+      "start_line": 635,
+      "end_line": 665
+     },
+     "summary": "lines 635-665 of 740"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 4,
+    "input_tokens": 13967,
+    "output_tokens": 870
+   },
+   "latency_s": 13.59,
+   "error": null,
+   "citations": [
+    {
+     "ref": "lib/roda/request.rb:300-303",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/request.rb#L300-L303",
+     "title": null,
+     "path": "lib/roda/request.rb",
+     "start_line": 300,
+     "end_line": 303,
+     "snippet": "        def redirect(path=default_redirect_path, status=default_redirect_status)\n          response.redirect(path, status)\n          throw :halt, response.finish\n        end"
+    },
+    {
+     "ref": "lib/roda/request.rb:635-655",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/request.rb#L635-L655",
+     "title": null,
+     "path": "lib/roda/request.rb",
+     "start_line": 635,
+     "end_line": 655,
+     "snippet": "        # For non-GET requests, redirects to the current path, which will\n        # trigger a GET request.  This is to make the common case where\n        # a POST request will redirect to a GET request at the same location\n        # work fine.\n        #\n        # If the current request is a GET request, raise an error, as otherwise\n        # it is easy to create an infinite redirect.\n        #\n        # If the path starts +//+, then this redirects to the root path\n        # (+/+) instead of using a protocol-relative redirect.\n        def default_redirect_path\n          raise RodaError, \"must provide path argument to redirect for get requests\" if is_get?\n          path = self.path\n          path.start_with?('//') ? '/' : path\n        end\n\n        # The default status to use for redirects if a status is not provided,\n        # 302 by default.\n        def default_redirect_status\n          302\n        end"
+    },
+    {
+     "ref": "lib/roda/plugins/status_303.rb:19-28",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/status_303.rb#L19-L28",
+     "title": null,
+     "path": "lib/roda/plugins/status_303.rb",
+     "start_line": 19,
+     "end_line": 28,
+     "snippet": "        def default_redirect_status\n          return super if is_get?\n\n          case http_version\n          when 'HTTP/1.0', 'HTTP/0.9', nil\n            super\n          else\n            303\n          end\n        end"
+    }
+   ]
+  },
+  {
+   "id": "RO7",
+   "category": "how",
+   "commit_sha": "b102e9ac646a49c47eb99c8774ad3c261d1589ec",
+   "model": "claude-sonnet-5-6",
+   "question": "How does the sessions plugin keep existing cookies working after the secret is rotated?",
+   "answer": "You pass the previous secret as `:old_secret` alongside the new `:secret`. Both must be strings of at least 64 bytes. Cookies are read with either secret but only written with the new one [1][2].\n\n- **Setup:** `configure` splits each secret with `split_secret` into a 32-byte cipher secret and an HMAC secret (the remaining bytes). The old pair is stored as `old_cipher_secret` and `old_hmac_secret` [2][3].\n- **Reading:** `_deserialize_session` first checks the cookie's HMAC with the current HMAC secret. If that fails and an old secret is configured, it tries the old HMAC secret. On a match it decrypts with the old cipher secret, including when deriving the per-cookie key. If neither matches, the session is rejected with \"HMAC invalid\" [4].\n- **Writing:** `_serialize_session` always encrypts and signs with the current secrets, so a rewritten cookie moves to the new secret [5].\n- **Caveat:** an old-secret cookie isn't necessarily rewritten right away. Serialization returns early if the session data is unchanged, the cookie version matches, and it was updated less than `skip_within` seconds ago (default 3600). This check doesn't consider which secret verified the cookie [6][7].\n\nSo keep `old_secret` configured for a while after rotating. My inference from the code is that once you remove it, any cookie not yet rewritten will fail the HMAC check [4][6]. Expiry limits still apply to old-secret cookies [8].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "sessions plugin old_secret secret rotation"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "old_secret",
+      "path_glob": "lib/**"
+     },
+     "summary": "16 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/plugins/sessions.rb",
+      "start_line": 231,
+      "end_line": 250
+     },
+     "summary": "lines 231-250 of 567"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/plugins/sessions.rb",
+      "start_line": 431,
+      "end_line": 580
+     },
+     "summary": "lines 431-567 of 567"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/plugins/sessions.rb",
+      "start_line": 48,
+      "end_line": 100
+     },
+     "summary": "lines 48-100 of 567"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 5,
+    "input_tokens": 26352,
+    "output_tokens": 1461
+   },
+   "latency_s": 16.84,
+   "error": null,
+   "citations": [
+    {
+     "ref": "lib/roda/plugins/sessions.rb:70-71",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L70-L71",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 70,
+     "end_line": 71,
+     "snippet": "    # +:old_secret+ :: The previous secret to use, allowing for secret rotation.  Must be a string of at least 64\n    #                  bytes if given."
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:232-236",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L232-L236",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 232,
+     "end_line": 236,
+     "snippet": "        secret = opts[:secret]\n        config.cipher_secret, config.hmac_secret = split_secret(:secret, secret)\n        if old_secret = opts[:old_secret]\n          config.old_cipher_secret, config.old_hmac_secret = split_secret(:old_secret, old_secret)\n        end"
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:187-193",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L187-L193",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 187,
+     "end_line": 193,
+     "snippet": "      def self.split_secret(name, secret)\n        raise RodaError, \"sessions plugin :#{name} option must be a String\" unless secret.is_a?(String)\n        raise RodaError, \"invalid sessions plugin :#{name} option length: #{secret.bytesize}, must be >=64\" unless secret.bytesize >= 64\n        hmac_secret = secret = secret.b\n        cipher_secret = secret.slice!(0, 32)\n        [cipher_secret.freeze, hmac_secret.freeze]\n      end"
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:438-453",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L438-L453",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 438,
+     "end_line": 453,
+     "snippet": "          encrypted_data = data.slice!(0, length-32)\n          hmac_data = encrypted_data+config.key\n          cipher_secret = config.cipher_secret\n          unless Rack::Utils.secure_compare(data, OpenSSL::HMAC.digest(OpenSSL::Digest::SHA256.new, config.hmac_secret, hmac_data))\n            if config.old_hmac_secret && Rack::Utils.secure_compare(data, OpenSSL::HMAC.digest(OpenSSL::Digest::SHA256.new, config.old_hmac_secret, hmac_data))\n              cipher_secret = config.old_cipher_secret\n            else\n              return _session_serialization_error(\"Not decoding session: HMAC invalid\")\n            end\n          end\n\n          # Remove version\n          encrypted_data.slice!(0)\n\n          if per_cookie_secret\n            cipher_secret = OpenSSL::HMAC.digest(OpenSSL::Digest::SHA256.new, cipher_secret, encrypted_data.slice!(0, 32))"
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:532-552",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L532-L552",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 532,
+     "end_line": 552,
+     "snippet": "          cipher_secret = config.cipher_secret\n          if roda_class.sessions_opts[:per_cookie_cipher_secret]\n            version = \"\\1\"\n            per_cookie_secret_base = SecureRandom.random_bytes(32)\n            cipher_secret = OpenSSL::HMAC.digest(OpenSSL::Digest::SHA256.new, cipher_secret, per_cookie_secret_base)\n          else\n            version = \"\\0\"\n          end\n\n          cipher = OpenSSL::Cipher.new(\"aes-256-ctr\")\n          cipher.encrypt\n          cipher.key = cipher_secret\n          cipher_iv = cipher.random_iv\n          encrypted_data = cipher.update(serialized_data) << cipher.final\n\n          data = String.new\n          data << version\n          data << per_cookie_secret_base if per_cookie_secret_base\n          data << cipher_iv\n          data << encrypted_data\n          data << OpenSSL::HMAC.digest(OpenSSL::Digest::SHA256.new, config.hmac_secret, data+config.key)"
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:499-505",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L499-L505",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 499,
+     "end_line": 505,
+     "snippet": "          if (serialized_session = env['roda.session.serialized']) &&\n             ((roda_class.sessions_opts[:per_cookie_cipher_secret] ? 1 : 0) == env['roda.session.version']) &&\n             (updated_at = env['roda.session.updated_at']) &&\n             (now - updated_at < config.skip_within) &&\n             (serialized_session == json_data)\n            return\n          end"
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:76-78",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L76-L78",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 76,
+     "end_line": 78,
+     "snippet": "    # +:skip_within+ :: If the last update time for the session cookie is less than this number of seconds from the\n    #                   current time, and the session has not been modified, do not set a new session cookie\n    #                   (default: 3600)."
+    },
+    {
+     "ref": "lib/roda/plugins/sessions.rb:468-476",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/sessions.rb#L468-L476",
+     "title": null,
+     "path": "lib/roda/plugins/sessions.rb",
+     "start_line": 468,
+     "end_line": 476,
+     "snippet": "          bitmap, created_at, updated_at = data.unpack('vVV')\n          padding_bytes = bitmap & 0x0fff\n          now = Time.now.to_i\n          if (max = config.max_seconds) && now > created_at + max\n            return _session_serialization_error(\"Not returning session: maximum session time expired\")\n          end\n          if (max = config.max_idle_seconds) && now > updated_at + max\n            return _session_serialization_error(\"Not returning session: maximum session idle time expired\")\n          end"
+    }
+   ]
+  },
+  {
+   "id": "RO12",
+   "category": "unanswerable",
+   "commit_sha": "b102e9ac646a49c47eb99c8774ad3c261d1589ec",
+   "model": "claude-sonnet-5-6",
+   "question": "Which command generates an OpenAPI description from the routing tree?",
+   "answer": "I found no command in this repository that generates an OpenAPI description. Searches of the tracked files for \"openapi\" and \"swagger\" matched nothing, and the README says routes can't be introspected from the routing tree, because Roda executes the route block directly and doesn't store routes in a data structure [1].\n\nFor route introspection, the README points to the external `roda-route_list` plugin. You add comments to your routing files, and its parser turns them into routing metadata. The passage doesn't mention OpenAPI output, and I didn't inspect that separate project [1].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "OpenAPI description generated from routing tree command"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)openapi",
+      "path_glob": null
+     },
+     "summary": "0 matches"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "OpenAPI Swagger generate API description from routes"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "list_files",
+     "args": {
+      "path_glob": "{bin,exe,lib}/*"
+     },
+     "summary": "0 files"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)swagger|executables|roda-parse_routes",
+      "path_glob": null
+     },
+     "summary": "0 matches"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 5,
+    "input_tokens": 29494,
+    "output_tokens": 1060
+   },
+   "latency_s": 19.43,
+   "error": null,
+   "citations": [
+    {
+     "ref": "README.rdoc:1093-1104",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/README.rdoc#L1093-L1104",
+     "title": null,
+     "path": "README.rdoc",
+     "start_line": 1093,
+     "end_line": 1104,
+     "snippet": "== No Introspection of Routes\n\nBecause a routing tree does not store the routes in a datastructure, but\ndirectly executes the routing tree block, you cannot introspect the routes\nwhen using a routing tree.\n\nIf you would like to introspect routes when using Roda, there is an\nexternal plugin named {roda-route_list}[https://github.com/jeremyevans/roda-route_list],\nwhich allows you to add appropriate comments to your routing files, and\nhas a parser that will parse those comments into routing metadata that\nyou can then introspect."
+    }
+   ]
+  },
+  {
+   "id": "RO2",
+   "category": "why",
+   "commit_sha": "b102e9ac646a49c47eb99c8774ad3c261d1589ec",
+   "model": "claude-sonnet-5-6",
+   "question": "Why does the invalid_request_body plugin rescue errors broadly instead of only the specific exceptions Rack raises for bad input?",
+   "answer": "It is a deliberate compatibility choice: Rack doesn't reliably raise specific exception classes for bad input, so rescuing only particular types could cause problems [1].\n\nThe maintainer gives two reasons:\n- Roda supports many Rack versions, and older ones don't always use specific exception classes [1].\n- Rack's multipart parser has repeatedly raised `NoMethodError` and other error types on invalid input [1].\n\nThe broad rescue is only the default. You can narrow it with `rescue_classes:`, for example `plugin :invalid_request_body, :empty_hash, rescue_classes: Rack::BadRequest`, though the docs warn this can be risky [2]. The default stayed `StandardError` when the option was added, for the same historical reason [3].\n\nIt also isn't a blanket rescue: `RequestMethods#POST` re-raises `RodaError` before applying the configured classes [4]. This keeps the plugin from swallowing the exception raised by `disallow_file_uploads` when both are loaded [1].",
+   "abstained": false,
+   "quotes": [
+    {
+     "ref": "commit:d579023119",
+     "quote": "Roda supports\na wide variety of Rack versions, and older ones are not good about\nalways using specific exception classes."
+    },
+    {
+     "ref": "commit:d579023119",
+     "quote": "numerous times\nin the past, there have been issues with Rack's multipart parser causing\nit to raise NoMethodError and other error types for invalid input,\nso trying to rescue specific types may result in problems."
+    },
+    {
+     "ref": "commit:b91d1b3686",
+     "quote": "The\ndefault remains the same, because historically, Rack has often\nraised unexpected exceptions when dealing with invalid request\nbodies."
+    }
+   ],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "invalid_request_body plugin rescue error parsing request body"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "invalid_request_body plugin rescue exceptions broadly"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "commit:b91d1b3686",
+      "offset": 0
+     },
+     "summary": "Add rescue_classes keyword argument to invalid_request_body plugin (chars 0-424 of 424)"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "commit:d579023119",
+      "offset": 0
+     },
+     "summary": "Make invalid_request_body r.POST exception handling reraise RodaErrors (chars 0-1304 of 1304)"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "lib/roda/plugins/invalid_request_body.rb",
+      "start_line": 35,
+      "end_line": 100
+     },
+     "summary": "lines 35-100 of 127"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 5,
+    "input_tokens": 32306,
+    "output_tokens": 1797
+   },
+   "latency_s": 19.25,
+   "error": null,
+   "citations": [
+    {
+     "ref": "commit:d579023119",
+     "kind": "commit",
+     "url": "https://github.com/jeremyevans/roda/commit/d579023119",
+     "title": "Make invalid_request_body r.POST exception handling reraise RodaErrors",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Make invalid_request_body r.POST exception handling reraise RodaErrors\n\nEventually, it would be good to only rescue specific errors that\ncould be raised by Rack and not other errors, but Roda supports\na wide variety of Rack versions, and older ones are not good about\nalways using specific exception classes. Additionally, numerous times\nin the past, there have been issues with Rack's multipart parser causing\nit to raise NoMethodError and other error types for invalid input,\nso trying to rescue specific types may result in problems.\n\nAfter Ruby 1.9 support is dropped, I'll consider adding a keyword\nargument to configure which error types the plugin will rescue,\nso that users who want to only rescue specific errors can do so.\n\nIn the meantime, this at least makes it so that if the\ninvalid_response_body plugin and the disallow_file_uploads plugins\nare used together, that invalid_response_body does not swallow\nthe exception raised by disallow_file_uploads (as the assumption\nis you are rescuing that at a different level).\n\nThank you to Joshua Rogers (https://joshua.hu) of AISLE Research\n(https://aisle.com) for reporting this issue.\n\nAuthor: Jeremy Evans\nDate: 2026-09-03T21:15:13-07:00\nFiles changed:\nCHANGELOG\nlib/roda/plugins/invalid_request_body.rb\nspec/plugin/invalid_request_body_spec.rb"
+    },
+    {
+     "ref": "lib/roda/plugins/invalid_request_body.rb:43-50",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/invalid_request_body.rb#L43-L50",
+     "title": null,
+     "path": "lib/roda/plugins/invalid_request_body.rb",
+     "start_line": 43,
+     "end_line": 50,
+     "snippet": "    # You can use the +rescue_classes+ argument when loading the plugin to only rescue\n    # specific exception classes:\n    #\n    #   plugin :invalid_request_body, :empty_hash, rescue_classes: Rack::BadRequest\n    #\n    # However, this can be risky, because there have been many cases in the past where\n    # Rack can rescue classes such as +ArgumentError+ or +NoMethodError+ when parsing\n    # invalid request bodies. The default for +rescue_classes+ is +StandardError+."
+    },
+    {
+     "ref": "commit:b91d1b3686",
+     "kind": "commit",
+     "url": "https://github.com/jeremyevans/roda/commit/b91d1b3686",
+     "title": "Add rescue_classes keyword argument to invalid_request_body plugin",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Add rescue_classes keyword argument to invalid_request_body plugin\n\nThis allows the user control over the exceptions rescued. The\ndefault remains the same, because historically, Rack has often\nraised unexpected exceptions when dealing with invalid request\nbodies.\n\nAuthor: Jeremy Evans\nDate: 2026-09-19T16:07:54-07:00\nFiles changed:\nCHANGELOG\nlib/roda/plugins/invalid_request_body.rb\nspec/plugin/invalid_request_body_spec.rb"
+    },
+    {
+     "ref": "lib/roda/plugins/invalid_request_body.rb:91-97",
+     "kind": "code",
+     "url": "https://github.com/jeremyevans/roda/blob/b102e9ac646a49c47eb99c8774ad3c261d1589ec/lib/roda/plugins/invalid_request_body.rb#L91-L97",
+     "title": null,
+     "path": "lib/roda/plugins/invalid_request_body.rb",
+     "start_line": 91,
+     "end_line": 97,
+     "snippet": "        def POST\n          super\n        rescue RodaError\n          raise\n        rescue *roda_class.invalid_response_body_rescue_classes => e \n          handle_invalid_request_body(e)\n        end"
+    }
+   ]
+  }
+ ],
+ "clikt": [
+  {
+   "id": "CL6",
+   "category": "how",
+   "commit_sha": "2abee8970c351100a07a7ea5f627fda56088b115",
+   "model": "claude-sonnet-5-6",
+   "question": "How can a user pass a literal argument that starts with `@` when argument files are enabled?",
+   "answer": "With argument files enabled, you can pass a literal `@` value in these ways:\n\n- **Escape it with `@@`.** The first `@` is removed, so `@@file` is parsed as the argument `@file` [1][2].\n- **Put it after `--`.** This turns off argfile expansion for everything that follows, so `-- @file` passes `@file` unchanged [1][2].\n- **Disable expansion entirely** (a choice for the developer, not the end user) by setting `Context.readArgumentFile = null` [1].\n\n**Option values:** from reading the parser, a value given to an option, as in `--name @file` or `--name=@file`, is taken as is and not expanded. Don't use `@@` there, because both `@` characters would be kept [3]. I didn't run this or find it documented.",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "argument files @ prefix escape literal @ argument"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "startsWith\\(\"@|'@'|@@|argumentFile|readArgumentFile|atfile",
+      "path_glob": null
+     },
+     "summary": "49 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "test/src/commonTest/kotlin/com/github/ajalt/clikt/parsers/AtFileTest.kt",
+      "start_line": 104,
+      "end_line": 135
+     },
+     "summary": "lines 104-135 of 223"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt",
+      "start_line": 60,
+      "end_line": 209
+     },
+     "summary": "lines 60-209 of 404"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt",
+      "start_line": 205,
+      "end_line": 310
+     },
+     "summary": "lines 205-310 of 404"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 5,
+    "input_tokens": 40120,
+    "output_tokens": 1258
+   },
+   "latency_s": 18.86,
+   "error": null,
+   "citations": [
+    {
+     "ref": "docs/advanced.md:333-339",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/docs/advanced.md#L333-L339",
+     "title": null,
+     "path": "docs/advanced.md",
+     "start_line": 333,
+     "end_line": 339,
+     "snippet": "### Preventing @argfile expansion\n\nIf you want to use a value starting with `@` as an argument without expanding it, you have three options:\n\n1. Pass it after a `--`, [which disables expansion for everything that occurs after it][dash-dash].\n2. Escape it with `@@`. The first `@` will be removed and the rest used as the argument value. For example, `@@file` will parse as the string `@file`\n3. Disable @argfile expansion entirely by setting [`Context.readArgumentFile = null`][readArgumentFile]"
+    },
+    {
+     "ref": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt:105-121",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt#L105-L121",
+     "title": null,
+     "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt",
+     "start_line": 105,
+     "end_line": 121,
+     "snippet": "                canExpandAtFiles\n                        && tok.startsWith(\"@\")\n                        && normTok !in optionsByName -> {\n                    if (tok.startsWith(\"@@\")) {\n                        argumentTokens += tok.drop(1)\n                        i += 1\n                    } else {\n                        insertTokens(loadArgFile(normTok.drop(1), context))\n                    }\n                }\n\n                canParseOptions\n                        && tok == \"--\" -> {\n                    i += 1\n                    canParseOptions = false\n                    canExpandAtFiles = false\n                }"
+    },
+    {
+     "ref": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt:282-309",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt#L282-L309",
+     "title": null,
+     "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parsers/ParserInternals.kt",
+     "start_line": 282,
+     "end_line": 309,
+     "snippet": "    private fun parseOptValues(\n        option: Option,\n        name: String,\n        attachedValue: String?,\n    ): OptParseResult {\n        val values = mutableListOf<String>()\n        if (attachedValue != null) {\n            values += attachedValue\n        } else if (!option.acceptsUnattachedValue) {\n            return OptParseResult(1, option, name, emptyList())\n        }\n\n        for (j in (i + 1)..tokens.lastIndex) {\n            val tok = tokens[j]\n            if (values.size >= option.nvalues.last) break\n            if ((values.size >= option.nvalues.first) &&\n                ((tok == \"--\")\n                        || (tok in optionsByName)\n                        || (tok in allSubcommands)\n                        || (!command.treatUnknownOptionsAsArgs\n                        && splitOptionPrefix(tok).first.isNotEmpty()))\n            ) break\n            values += tok\n        }\n\n        // This might not be enough values for the option, but we'll report that during finalization\n        val consumed = values.size + if (attachedValue == null) 1 else 0\n        return OptParseResult(consumed, option, name, values)"
+    }
+   ]
+  },
+  {
+   "id": "CL10",
+   "category": "where",
+   "commit_sha": "2abee8970c351100a07a7ea5f627fda56088b115",
+   "model": "claude-sonnet-5-6",
+   "question": "Where is a command's default name worked out from its class name, and what would `MyToolCommand` become?",
+   "answer": "`MyToolCommand` becomes **`my-tool`**.\n\nThe name is worked out in `inferCommandName()` in `clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt`. `commandName` calls it only when you don't pass a `name` to the constructor, or pass a blank one [1].\n\nFor `MyToolCommand`, it works like this:\n\n1. It takes the class's simple name, keeping only the part after the last `$`: `MyToolCommand` [2].\n2. A class named exactly `Command` or `Commands` would just be lowercased. That doesn't apply here [2].\n3. It removes the `Command` and then `Commands` suffix: `MyTool` [2].\n4. It inserts a hyphen wherever a lowercase `a-z` letter is followed by an uppercase `A-Z` letter: `My-Tool` [2].\n5. It lowercases the result: `my-tool` [2].\n\nThe KDoc on `commandName` only mentions lowercasing and removing \"Command\", not the hyphenation [3].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "default command name inferred from class name"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "inferCommandName|removeSuffix\\(\"Command\"\\)|classNameToCommandName|commandName.*simpleName|simpleName",
+      "path_glob": null
+     },
+     "summary": "7 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt",
+      "start_line": 390,
+      "end_line": 415
+     },
+     "summary": "lines 390-410 of 410"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 3,
+    "input_tokens": 26476,
+    "output_tokens": 1585
+   },
+   "latency_s": 19.41,
+   "error": null,
+   "citations": [
+    {
+     "ref": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:30-30",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt#L30-L30",
+     "title": null,
+     "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt",
+     "start_line": 30,
+     "end_line": 30,
+     "snippet": "    val commandName: String = name?.takeIf { it.isNotBlank() } ?: inferCommandName()"
+    },
+    {
+     "ref": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:397-410",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt#L397-L410",
+     "title": null,
+     "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt",
+     "start_line": 397,
+     "end_line": 410,
+     "snippet": "private fun Any.classSimpleName(): String = this::class.simpleName.orEmpty().split(\"$\").last()\nprivate fun BaseCliktCommand<*>.inferCommandName(): String {\n    val name = classSimpleName()\n\n    val suffixes = setOf(\"Command\", \"Commands\")\n    if (name in suffixes) return name.lowercase()\n\n    val nameWithoutSuffixes = suffixes.fold(name) { acc, s -> acc.removeSuffix(s) }\n    val lowerUpperRegex = Regex(\"([a-z])([A-Z])\")\n\n    return nameWithoutSuffixes.replace(lowerUpperRegex) {\n        \"${it.groupValues[1]}-${it.groupValues[2]}\"\n    }.lowercase()\n}"
+    },
+    {
+     "ref": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:25-30",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt#L25-L30",
+     "title": null,
+     "path": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt",
+     "start_line": 25,
+     "end_line": 30,
+     "snippet": "    /**\n     * The name of this command, used in help output.\n     *\n     * By default, this is the lowercase name of the class, with \"Command\" removed if it's present\n     */\n    val commandName: String = name?.takeIf { it.isNotBlank() } ?: inferCommandName()"
+    }
+   ]
+  },
+  {
+   "id": "CL11",
+   "category": "unanswerable",
+   "commit_sha": "2abee8970c351100a07a7ea5f627fda56088b115",
+   "model": "claude-sonnet-5-6",
+   "question": "What usage telemetry does Clikt send, and how is it disabled?",
+   "answer": "I found no evidence that Clikt sends any usage telemetry at this commit, so I found no setting to disable it [1].\n\n- **Searches:** a search of tracked files for telemetry, analytics, tracking, opt-out and `DO_NOT_TRACK` matched only an unrelated \"issue tracking systems\" line in the license [1]. A search of the `clikt*` modules for common HTTP client and socket APIs found nothing, and code, docs and history searches showed no telemetry feature [1].\n- **Dependencies:** the runtime dependency lines shown for `clikt-mordant-markdown` add Clikt's own modules and the Mordant libraries [2][3][4][5]. I didn't inspect Mordant's source, so this answer doesn't cover what third-party dependencies do [4][5].\n- **Your own analytics:** if you want usage events from a CLI built with Clikt, you have to add them yourself. In one issue, a user describes doing this with a base command class whose `run()` sends an event [6].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "usage telemetry, analytics, network requests, disable reporting"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "telemetry analytics usage data collection"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)telemetry|analytics|tracking|opt[-_ ]?out|DO_NOT_TRACK",
+      "path_glob": null
+     },
+     "summary": "1 matches"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)^\\s*(api|implementation)\\(",
+      "path_glob": "clikt*/*.gradle.kts"
+     },
+     "summary": "13 matches"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "(?i)https?client|HttpURLConnection|java\\.net\\.|URLSession|XMLHttpRequest|\\bfetch\\(|socket|okhttp|ktor",
+      "path_glob": "clikt*/**"
+     },
+     "summary": "0 matches"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 5,
+    "input_tokens": 31057,
+    "output_tokens": 1710
+   },
+   "latency_s": 25.34,
+   "error": null,
+   "citations": [
+    {
+     "ref": "LICENSE.txt:57-57",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/LICENSE.txt#L57-L57",
+     "title": null,
+     "path": "LICENSE.txt",
+     "start_line": 57,
+     "end_line": 57,
+     "snippet": "   and issue tracking systems that are managed by, or on behalf of, the"
+    },
+    {
+     "ref": "clikt-mordant-markdown/build.gradle.kts:26-26",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt-mordant-markdown/build.gradle.kts#L26-L26",
+     "title": null,
+     "path": "clikt-mordant-markdown/build.gradle.kts",
+     "start_line": 26,
+     "end_line": 26,
+     "snippet": "            api(project(\":clikt\"))"
+    },
+    {
+     "ref": "clikt-mordant-markdown/build.gradle.kts:27-27",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt-mordant-markdown/build.gradle.kts#L27-L27",
+     "title": null,
+     "path": "clikt-mordant-markdown/build.gradle.kts",
+     "start_line": 27,
+     "end_line": 27,
+     "snippet": "            api(project(\":clikt-mordant\"))"
+    },
+    {
+     "ref": "clikt-mordant-markdown/build.gradle.kts:28-28",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt-mordant-markdown/build.gradle.kts#L28-L28",
+     "title": null,
+     "path": "clikt-mordant-markdown/build.gradle.kts",
+     "start_line": 28,
+     "end_line": 28,
+     "snippet": "            api(libs.mordant)"
+    },
+    {
+     "ref": "clikt-mordant-markdown/build.gradle.kts:29-29",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt-mordant-markdown/build.gradle.kts#L29-L29",
+     "title": null,
+     "path": "clikt-mordant-markdown/build.gradle.kts",
+     "start_line": 29,
+     "end_line": 29,
+     "snippet": "            api(libs.mordant.markdown)"
+    },
+    {
+     "ref": "issue#434",
+     "kind": "issue",
+     "url": "https://github.com/ajalt/clikt/issues/434",
+     "title": "Support observer for child commands run call",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Support observer for child commands run call\nissue#434 by @cmorigaki on 2023-07-31\n\nHi, I'm adding analytics to the CLI and one of the use cases is sending an event of the invoked command with its arguments/options. To avoid repetition and ensure every command sends the event, my current implementation looks like this:\r\n\r\n```\r\nabstract BaseCommand(...) : ) : CliktCommand(...) {\r\n    final override fun run() {\r\n        sendEvent()\r\n        this.onRun()\r\n    }\r\n    abstract fun onRun()\r\n}\r\n```\r\n\r\nTwo Clikt modifications would improve my code and I believe it would also improve Clikt code:\r\n\r\n1. Add observer for child command run. \r\n    That way instead of creating a Base class, the parent command could observe and send the event after the parsing phase. Also, I would get rid of the `final` and `onRun()` workaround because there is no way to force the super method call and ensure the event is sent.\r\n\r\n2. Implement `OptionWithValuesImpl.toString()` and `ProcessedArgumentImpl.toString()`. \r\n    To collect options and arguments information, I replicated part of the `ClickCommand.toString()`. Implementing these overrides, would also simplify `ClickCommand.toString()`.\r\n\r\nI checked the code and the first one seems not trivial.\r\nFor the second, not sure if I'm missing something else here but I would like to contribute with a PR.\n\n--- comment by @ajalt ---\nThanks for the feedback! \r\n\r\nThe string implementations were all in `CliktCommand` since, prior to 4.0, there were multiple impleme"
+    }
+   ]
+  },
+  {
+   "id": "CL2",
+   "category": "why",
+   "commit_sha": "2abee8970c351100a07a7ea5f627fda56088b115",
+   "model": "claude-sonnet-5-6",
+   "question": "Why are single line breaks in help text ignored?",
+   "answer": "It's deliberate: you can hard-wrap help strings in your source code (for example, to meet a 72-character line limit) and Clikt will still reflow each paragraph to the terminal width. The maintainer explained that if every single newline forced a break, you'd have to write each paragraph on one line for it to reflow properly [1]. A blank line still separates paragraphs, as in the maintainer's example [1].\n\nTo force a single line break, use the Unicode Next Line (NEL) character, `\\u0085`. Clikt replaces it with a line break and still wraps the paragraph to the terminal width [2].",
+   "abstained": false,
+   "quotes": [
+    {
+     "ref": "issue#214",
+     "quote": "The reason single newlines are ignored is to allow you to wrap paragraphs you write however you want, and have them reflow automatically."
+    },
+    {
+     "ref": "issue#214",
+     "quote": "If we always broke on single newlines, people would be forced to write all paragraphs on a single line for them to reflow properly."
+    }
+   ],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "single line breaks ignored in help text, paragraphs, markdown rewrapping"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "why are single newlines in help text ignored / rewrapped"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "issue#214",
+      "offset": 0
+     },
+     "summary": "Honor single newlines in help text (chars 0-4124 of 4124)"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 3,
+    "input_tokens": 21227,
+    "output_tokens": 689
+   },
+   "latency_s": 12.15,
+   "error": null,
+   "citations": [
+    {
+     "ref": "issue#214",
+     "kind": "issue",
+     "url": "https://github.com/ajalt/clikt/issues/214",
+     "title": "Honor single newlines in help text",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Honor single newlines in help text\nissue#214 by @JakeWharton on 2020-07-29\n\nI read #67, but I have a slightly different case that I thought I would bring up. I generally understand skipping whitespace and reflowing, but I'm having a hard time justifying the fact that single newlines are also ignored.\r\n\r\nI have help text that looks like this:\r\n```kotlin\r\nprivate val repoUrl by option(\"--repo\", metavar = \"URL\")\r\n    .copy(help = \"URL of maven repository to check (default is Maven Central)\")\r\n    .convert { it.toHttpUrl() }\r\n    .default(\"https://repo1.maven.org/maven2/\".toHttpUrl())\r\n```\r\n\r\nThis produces\r\n```\r\n  --repo URL           URL of maven repository to check (default is Maven\r\n                       Central)\r\n```\r\nwhich is okay but not great.\r\n\r\nI would prefer it to be\r\n```\r\n  --repo URL           URL of maven repository to check\r\n                       (default is Maven Central)\r\n```\r\neven in the case where the sentence wraps to like\r\n```\r\n  --repo URL           URL of maven repository to blah blah blah\r\n                       check\r\n                       (default is Maven Central)\r\n```\r\n\r\nThe best I can do now it seems is create a paragraph which puts a blank line between the sentence and the default\r\n```\r\n  --repo URL           URL of maven repository to check\r\n\r\n                       (default is Maven Central)\r\n```\r\nOn its own this looks okay, but when you put it up against a bunch of options the empty lines become visual gaps and your eyes scan and try to group th"
+    },
+    {
+     "ref": "docs/documenting.md:135-143",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/docs/documenting.md#L135-L143",
+     "title": null,
+     "path": "docs/documenting.md",
+     "start_line": 135,
+     "end_line": 143,
+     "snippet": "## Manual Line Breaks\n\nIf you want to insert a line break manually, you can use the [Unicode Next Line\n(NEL) character][nel]. You can type a NEL with the unicode literal `\\u0085`.\n\nClikt will treat NEL similarly to how `<br>` behaves in HTML: The NEL will be replaced with a line\nbreak in the output, and the paragraph will still be wrapped to the terminal width.\n\n=== \"Example\""
+    }
+   ]
+  },
+  {
+   "id": "CL9",
+   "category": "what",
+   "commit_sha": "2abee8970c351100a07a7ea5f627fda56088b115",
+   "model": "claude-sonnet-5-6",
+   "question": "What does a properties-file value source do when the file is missing, and when it can't be parsed?",
+   "answer": "This is `PropertiesValueSource.from` in `PropertiesValueSource.kt`, part of the JVM source set. [1]\n\n- **Missing file:** no error. Loading is skipped unless `Files.isRegularFile(file)` is true, so you get an empty value source. A path that is a directory is skipped the same way. `requireValid` has no effect here. [1][2]\n- **Parse or read failure, `requireValid = false` (the default):** the exception is swallowed. The catch is for any `Throwable`, and nothing is logged or rethrown. [1]\n- **Parse or read failure, `requireValid = true`:** it throws `InvalidFileFormat` with the file path and the exception's message, or \"could not read file\" if there is no message. [1]\n\nAfter a swallowed error, the function still builds the source from the same `Properties` object. The code doesn't clear it, so any entries loaded before the failure would be kept. This is my reading of the code, and I didn't run anything to confirm it, so don't assume the result is empty. [1]\n\nThe `File` and `String` overloads delegate to the `Path` version, so they behave the same way. [3][4]",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "PropertiesValueSource from file missing or invalid properties file"
+     },
+     "summary": "8 results"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 1,
+    "input_tokens": 16522,
+    "output_tokens": 1586
+   },
+   "latency_s": 17.38,
+   "error": null,
+   "citations": [
+    {
+     "ref": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt:25-43",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt#L25-L43",
+     "title": null,
+     "path": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt",
+     "start_line": 25,
+     "end_line": 43,
+     "snippet": "    fun from(\n        file: Path,\n        requireValid: Boolean = false,\n        getKey: (Context, Option) -> String = ValueSource.getKey(joinSubcommands = \".\"),\n    ): ValueSource {\n        val properties = Properties()\n        if (Files.isRegularFile(file)) {\n            try {\n                Files.newInputStream(file).buffered().use { properties.load(it) }\n            } catch (e: Throwable) {\n                if (requireValid) throw InvalidFileFormat(\n                    file.toString(),\n                    e.message ?: \"could not read file\"\n                )\n            }\n        }\n\n        return from(properties, getKey)\n    }"
+    },
+    {
+     "ref": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt:14-24",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt#L14-L24",
+     "title": null,
+     "path": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt",
+     "start_line": 14,
+     "end_line": 24,
+     "snippet": "object PropertiesValueSource {\n    /**\n     * Parse a properties [file] into a value source.\n     *\n     * If the [file] does not exist, an empty value source will be returned.\n     *\n     * @param file The file to read from.\n     * @param requireValid If true, a [InvalidFileFormat] will be thrown if the file doesn't parse correctly.\n     * @param getKey A function that will return the property key for a given option. You can use\n     *   [ValueSource.getKey] for most use cases.\n     */"
+    },
+    {
+     "ref": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt:55-61",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt#L55-L61",
+     "title": null,
+     "path": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt",
+     "start_line": 55,
+     "end_line": 61,
+     "snippet": "    fun from(\n        file: File,\n        requireValid: Boolean = false,\n        getKey: (Context, Option) -> String = ValueSource.getKey(joinSubcommands = \".\"),\n    ): ValueSource {\n        return from(file.toPath(), requireValid, getKey)\n    }"
+    },
+    {
+     "ref": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt:73-77",
+     "kind": "code",
+     "url": "https://github.com/ajalt/clikt/blob/2abee8970c351100a07a7ea5f627fda56088b115/clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt#L73-L77",
+     "title": null,
+     "path": "clikt/src/jvmMain/kotlin/com/github/ajalt/clikt/sources/PropertiesValueSource.kt",
+     "start_line": 73,
+     "end_line": 77,
+     "snippet": "    fun from(\n        file: String,\n        requireValid: Boolean = false,\n        getKey: (Context, Option) -> String = ValueSource.getKey(joinSubcommands = \".\"),\n    ): ValueSource = from(File(file), requireValid, getKey)"
+    }
+   ]
+  }
+ ],
+ "httpx": [
+  {
+   "id": "H1",
+   "category": "how",
+   "commit_sha": "b5addb64f0161ff6bfe94c124ef76f6a1fba5254",
+   "model": "claude-sonnet-5-6",
+   "question": "How does httpx support both asyncio and trio as async backends without statically importing or coupling to either at module load time?",
+   "answer": "httpx mostly doesn't abstract over the two libraries itself. Its own backend-specific code is a small helper for the in-process ASGI transport, and network I/O is handed to `httpcore` [3][5].\n\n- **Type-only imports:** in `httpx/_transports/asgi.py`, `import asyncio` and `import trio` sit under `if typing.TYPE_CHECKING:`, so they don't run at module load. They only define the `Event` type alias, and `from __future__ import annotations` keeps annotations from being evaluated [1].\n- **Runtime detection:** `is_running_trio()` imports `sniffio` inside a `try` and checks `current_async_library() == \"trio\"`. If `sniffio` can't be imported, it returns `False`. The comment notes that `sniffio` is a dependency of trio [2].\n- **Deferred import:** `create_event()` then imports only the library it needs and returns `trio.Event()` or `asyncio.Event()`. Anything not detected as trio falls back to asyncio [3].\n- **Used per request:** `handle_async_request` calls `create_event()` while handling a request, so the choice is made inside the running event loop. It then uses `.wait()`, `.set()` and `.is_set()` the same way on either event [4].\n- **Real network requests:** `AsyncHTTPTransport` imports `httpcore` inside its methods, builds an `httpcore` pool, and awaits `self._pool.handle_async_request(req)`, with no asyncio or trio branching in the code shown [5][6]. I infer that backend detection for sockets happens in `httpcore`. Its source isn't in this repository, so I haven't verified how it works.\n\n**For users:** the docs say the backend is auto-detected [7], and `trio` must be installed to use it [8]. The `backend=...` argument on `AsyncClient` was dropped in 0.12.0 in favour of autodetection [9].\n\n**Dependencies:** the required dependencies are `certifi`, `httpcore`, `anyio` and `idna`. Neither `trio` nor `sniffio` is listed [10], which fits with the guarded `sniffio` import. My search of `httpx/*` showed no direct `anyio` import [10].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "asyncio trio async backend detection sniffio lazy import"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "trio|asyncio|sniffio|anyio|httpcore",
+      "path_glob": "httpx/**"
+     },
+     "summary": "72 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "pyproject.toml",
+      "start_line": 25,
+      "end_line": 60
+     },
+     "summary": "lines 25-60 of 132"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_transports/asgi.py",
+      "start_line": 27,
+      "end_line": 176
+     },
+     "summary": "lines 27-176 of 187"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_transports/default.py",
+      "start_line": 270,
+      "end_line": 406
+     },
+     "summary": "lines 270-406 of 406"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "^\\s*(import|from) (trio|asyncio|sniffio|anyio)|current_async_library",
+      "path_glob": "httpx/*"
+     },
+     "summary": "6 matches"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 6,
+    "input_tokens": 36901,
+    "output_tokens": 2783
+   },
+   "latency_s": 27.19,
+   "error": null,
+   "citations": [
+    {
+     "ref": "httpx/_transports/asgi.py:1-15",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/asgi.py#L1-L15",
+     "title": null,
+     "path": "httpx/_transports/asgi.py",
+     "start_line": 1,
+     "end_line": 15,
+     "snippet": "from __future__ import annotations\n\nimport typing\n\nfrom .._models import Request, Response\nfrom .._types import AsyncByteStream\nfrom .base import AsyncBaseTransport\n\nif typing.TYPE_CHECKING:  # pragma: no cover\n    import asyncio\n\n    import trio\n\n    Event = typing.Union[asyncio.Event, trio.Event]"
+    },
+    {
+     "ref": "httpx/_transports/asgi.py:29-41",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/asgi.py#L29-L41",
+     "title": null,
+     "path": "httpx/_transports/asgi.py",
+     "start_line": 29,
+     "end_line": 41,
+     "snippet": "def is_running_trio() -> bool:\n    try:\n        # sniffio is a dependency of trio.\n\n        # See https://github.com/python-trio/trio/issues/2802\n        import sniffio\n\n        if sniffio.current_async_library() == \"trio\":\n            return True\n    except ImportError:  # pragma: nocover\n        pass\n\n    return False"
+    },
+    {
+     "ref": "httpx/_transports/asgi.py:44-52",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/asgi.py#L44-L52",
+     "title": null,
+     "path": "httpx/_transports/asgi.py",
+     "start_line": 44,
+     "end_line": 52,
+     "snippet": "def create_event() -> Event:\n    if is_running_trio():\n        import trio\n\n        return trio.Event()\n\n    import asyncio\n\n    return asyncio.Event()"
+    },
+    {
+     "ref": "httpx/_transports/asgi.py:130-167",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/asgi.py#L130-L167",
+     "title": null,
+     "path": "httpx/_transports/asgi.py",
+     "start_line": 130,
+     "end_line": 167,
+     "snippet": "        response_complete = create_event()\n\n        # ASGI callables.\n\n        async def receive() -> dict[str, typing.Any]:\n            nonlocal request_complete\n\n            if request_complete:\n                await response_complete.wait()\n                return {\"type\": \"http.disconnect\"}\n\n            try:\n                body = await request_body_chunks.__anext__()\n            except StopAsyncIteration:\n                request_complete = True\n                return {\"type\": \"http.request\", \"body\": b\"\", \"more_body\": False}\n            return {\"type\": \"http.request\", \"body\": body, \"more_body\": True}\n\n        async def send(message: typing.MutableMapping[str, typing.Any]) -> None:\n            nonlocal status_code, response_headers, response_started\n\n            if message[\"type\"] == \"http.response.start\":\n                assert not response_started\n\n                status_code = message[\"status\"]\n                response_headers = message.get(\"headers\", [])\n                response_started = True\n\n            elif message[\"type\"] == \"http.response.body\":\n                assert not response_complete.is_set()\n                body = message.get(\"body\", b\"\")\n                more_body = message.get(\"more_body\", False)\n\n                if body and request.method != \"HEAD\":\n                    body_parts.append(body)\n\n                if not more_body:\n                    response_complete.set()"
+    },
+    {
+     "ref": "httpx/_transports/default.py:294-311",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/default.py#L294-L311",
+     "title": null,
+     "path": "httpx/_transports/default.py",
+     "start_line": 294,
+     "end_line": 311,
+     "snippet": "        import httpcore\n\n        proxy = Proxy(url=proxy) if isinstance(proxy, (str, URL)) else proxy\n        ssl_context = create_ssl_context(verify=verify, cert=cert, trust_env=trust_env)\n\n        if proxy is None:\n            self._pool = httpcore.AsyncConnectionPool(\n                ssl_context=ssl_context,\n                max_connections=limits.max_connections,\n                max_keepalive_connections=limits.max_keepalive_connections,\n                keepalive_expiry=limits.keepalive_expiry,\n                http1=http1,\n                http2=http2,\n                uds=uds,\n                local_address=local_address,\n                retries=retries,\n                socket_options=socket_options,\n            )"
+    },
+    {
+     "ref": "httpx/_transports/default.py:374-394",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/default.py#L374-L394",
+     "title": null,
+     "path": "httpx/_transports/default.py",
+     "start_line": 374,
+     "end_line": 394,
+     "snippet": "    async def handle_async_request(\n        self,\n        request: Request,\n    ) -> Response:\n        assert isinstance(request.stream, AsyncByteStream)\n        import httpcore\n\n        req = httpcore.Request(\n            method=request.method,\n            url=httpcore.URL(\n                scheme=request.url.raw_scheme,\n                host=request.url.raw_host,\n                port=request.url.port,\n                target=request.url.raw_path,\n            ),\n            headers=request.headers.raw,\n            content=request.stream,\n            extensions=request.extensions,\n        )\n        with map_httpcore_exceptions():\n            resp = await self._pool.handle_async_request(req)"
+    },
+    {
+     "ref": "docs/async.md:131-137",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/docs/async.md#L131-L137",
+     "title": null,
+     "path": "docs/async.md",
+     "start_line": 131,
+     "end_line": 137,
+     "snippet": "## Supported async environments\n\nHTTPX supports either `asyncio` or `trio` as an async environment.\n\nIt will auto-detect which of those two to use as the backend\nfor socket operations and concurrency primitives."
+    },
+    {
+     "ref": "docs/async.md:155-175",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/docs/async.md#L155-L175",
+     "title": null,
+     "path": "docs/async.md",
+     "start_line": 155,
+     "end_line": 175,
+     "snippet": "### [Trio](https://github.com/python-trio/trio)\n\nTrio is [an alternative async library](https://trio.readthedocs.io/en/stable/),\ndesigned around the [the principles of structured concurrency](https://en.wikipedia.org/wiki/Structured_concurrency).\n\n```python\nimport httpx\nimport trio\n\nasync def main():\n    async with httpx.AsyncClient() as client:\n        response = await client.get('https://www.example.com/')\n        print(response)\n\ntrio.run(main)\n```\n\n!!! important\n    The `trio` package must be installed to use the Trio backend.\n"
+    },
+    {
+     "ref": "CHANGELOG.md:802-807",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/CHANGELOG.md#L802-L807",
+     "title": null,
+     "path": "CHANGELOG.md",
+     "start_line": 802,
+     "end_line": 807,
+     "snippet": "### Changed\n\n* Switched to private module names. (Pull #785)\n* Drop redirect looping detection and the `RedirectLoop` exception, instead using `TooManyRedirects`. (Pull #819)\n* Drop `backend=...` parameter on `AsyncClient`, in favour of always autodetecting `trio`/`asyncio`. (Pull #791)"
+    },
+    {
+     "ref": "pyproject.toml:30-35",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/pyproject.toml#L30-L35",
+     "title": null,
+     "path": "pyproject.toml",
+     "start_line": 30,
+     "end_line": 35,
+     "snippet": "dependencies = [\n    \"certifi\",\n    \"httpcore==1.*\",\n    \"anyio\",\n    \"idna\",\n]"
+    }
+   ]
+  },
+  {
+   "id": "WH1",
+   "category": "where",
+   "commit_sha": "b5addb64f0161ff6bfe94c124ef76f6a1fba5254",
+   "model": "claude-sonnet-5-6",
+   "question": "Where in the codebase is the logic that merges per-request `auth` with the client-level default `auth`?",
+   "answer": "The logic is in `_build_request_auth` in `httpx/_client.py`. Strictly, it doesn't merge the two values: it picks one [1].\n\n- If the per-request `auth` is left at `USE_CLIENT_DEFAULT`, the client's `self._auth` is used. Otherwise the per-request value is converted with `_build_auth`, so it replaces the client default. An explicit `auth=None` therefore disables the client auth for that request [1].\n- If the result is `None`, it falls back to Basic auth from the URL's username and password, and then to a no-op `Auth()` [1].\n- `_build_auth` turns a tuple into `BasicAuth`, passes an `Auth` instance through, wraps a callable in `FunctionAuth`, and raises `TypeError` for anything else [2].\n- It is called from `Client.send()` [3] and, going by the matching line, from `AsyncClient.send()` as well [4]. The result is then passed to `_send_handling_auth` in the sync path [3].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "_build_request_auth|_build_auth|USE_CLIENT_DEFAULT|def _merge",
+      "path_glob": "httpx/*.py"
+     },
+     "summary": "83 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_client.py",
+      "start_line": 443,
+      "end_line": 476
+     },
+     "summary": "lines 443-476 of 2019"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_client.py",
+      "start_line": 880,
+      "end_line": 935
+     },
+     "summary": "lines 880-935 of 2019"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "_build_request_auth|\\.send\\(|auth=auth",
+      "path_glob": "httpx/_client.py"
+     },
+     "summary": "32 matches"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 4,
+    "input_tokens": 17445,
+    "output_tokens": 825
+   },
+   "latency_s": 12.58,
+   "error": null,
+   "citations": [
+    {
+     "ref": "httpx/_client.py:457-473",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L457-L473",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 457,
+     "end_line": 473,
+     "snippet": "    def _build_request_auth(\n        self,\n        request: Request,\n        auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,\n    ) -> Auth:\n        auth = (\n            self._auth if isinstance(auth, UseClientDefault) else self._build_auth(auth)\n        )\n\n        if auth is not None:\n            return auth\n\n        username, password = request.url.username, request.url.password\n        if username or password:\n            return BasicAuth(username=username, password=password)\n\n        return Auth()"
+    },
+    {
+     "ref": "httpx/_client.py:445-455",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L445-L455",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 445,
+     "end_line": 455,
+     "snippet": "    def _build_auth(self, auth: AuthTypes | None) -> Auth | None:\n        if auth is None:\n            return None\n        elif isinstance(auth, tuple):\n            return BasicAuth(username=auth[0], password=auth[1])\n        elif isinstance(auth, Auth):\n            return auth\n        elif callable(auth):\n            return FunctionAuth(func=auth)\n        else:\n            raise TypeError(f'Invalid \"auth\" argument: {auth!r}')"
+    },
+    {
+     "ref": "httpx/_client.py:912-919",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L912-L919",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 912,
+     "end_line": 919,
+     "snippet": "        auth = self._build_request_auth(request, auth)\n\n        response = self._send_handling_auth(\n            request,\n            auth=auth,\n            follow_redirects=follow_redirects,\n            history=[],\n        )"
+    },
+    {
+     "ref": "httpx/_client.py:1627-1627",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L1627-L1627",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 1627,
+     "end_line": 1627,
+     "snippet": "        auth = self._build_request_auth(request, auth)"
+    }
+   ]
+  },
+  {
+   "id": "T1",
+   "category": "topology",
+   "commit_sha": "b5addb64f0161ff6bfe94c124ef76f6a1fba5254",
+   "model": "claude-sonnet-5-6",
+   "question": "List the internal call chain from `httpx.Client.get(url)` to the point where the request is handed off to `httpcore`. Name each function and the file it lives in, in order.",
+   "answer": "For a sync `Client` using the default HTTP transport, the chain is:\n\n1. `Client.get()` in `httpx/_client.py` calls `self.request(\"GET\", ...)` [1].\n2. `Client.request()` in `httpx/_client.py` calls `self.build_request()` (same file) to create the `Request`, then `self.send()` [2].\n3. `Client.send()` in `httpx/_client.py` applies the timeout (`_set_timeout`), resolves auth (`_build_request_auth`), then calls `_send_handling_auth()` [3].\n4. `Client._send_handling_auth()` in `httpx/_client.py` drives `auth.sync_auth_flow()` and calls `_send_handling_redirects()` for each request the flow yields [4].\n5. `Client._send_handling_redirects()` in `httpx/_client.py` runs the request event hooks, then calls `_send_single_request()` [5].\n6. `Client._send_single_request()` in `httpx/_client.py` picks a transport with `_transport_for_url()` [6][7]. It then calls `transport.handle_request(request)` inside `request_context` [6].\n7. `HTTPTransport.handle_request()` in `httpx/_transports/default.py` converts the `httpx.Request` into an `httpcore.Request`. It then calls `self._pool.handle_request(req)` inside `map_httpcore_exceptions()`. **This is the handoff to `httpcore`** [8].\n\nSteps 4 and 5 are loops, so auth challenges and followed redirects can send more than one request [4][5].\n\nStep 7 assumes the selected transport is `HTTPTransport`. `_transport_for_url()` can return a mounted transport instead [7], and the codebase also has mock and WSGI transports with their own `handle_request`.",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "def (get|request|send|_send_handling_auth|_send_handling_redirects|_send_single_request|handle_request|_transport_for_url|build_request)\\b",
+      "path_glob": "httpx/**"
+     },
+     "summary": "29 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_transports/default.py",
+      "start_line": 228,
+      "end_line": 262
+     },
+     "summary": "lines 228-262 of 406"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_client.py",
+      "start_line": 750,
+      "end_line": 770
+     },
+     "summary": "lines 750-770 of 2019"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_client.py",
+      "start_line": 771,
+      "end_line": 920
+     },
+     "summary": "lines 771-920 of 2019"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "httpx/_client.py",
+      "start_line": 930,
+      "end_line": 1062
+     },
+     "summary": "lines 930-1062 of 2019"
+    }
+   ],
+   "usage": {
+    "requests": 4,
+    "tool_calls": 5,
+    "input_tokens": 25920,
+    "output_tokens": 1453
+   },
+   "latency_s": 19.32,
+   "error": null,
+   "citations": [
+    {
+     "ref": "httpx/_client.py:1036-1062",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L1036-L1062",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 1036,
+     "end_line": 1062,
+     "snippet": "    def get(\n        self,\n        url: URL | str,\n        *,\n        params: QueryParamTypes | None = None,\n        headers: HeaderTypes | None = None,\n        cookies: CookieTypes | None = None,\n        auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,\n        follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,\n        timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT,\n        extensions: RequestExtensions | None = None,\n    ) -> Response:\n        \"\"\"\n        Send a `GET` request.\n\n        **Parameters**: See `httpx.request`.\n        \"\"\"\n        return self.request(\n            \"GET\",\n            url,\n            params=params,\n            headers=headers,\n            cookies=cookies,\n            auth=auth,\n            follow_redirects=follow_redirects,\n            timeout=timeout,\n            extensions=extensions,"
+    },
+    {
+     "ref": "httpx/_client.py:812-825",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L812-L825",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 812,
+     "end_line": 825,
+     "snippet": "        request = self.build_request(\n            method=method,\n            url=url,\n            content=content,\n            data=data,\n            files=files,\n            json=json,\n            params=params,\n            headers=headers,\n            cookies=cookies,\n            timeout=timeout,\n            extensions=extensions,\n        )\n        return self.send(request, auth=auth, follow_redirects=follow_redirects)"
+    },
+    {
+     "ref": "httpx/_client.py:900-919",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L900-L919",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 900,
+     "end_line": 919,
+     "snippet": "        if self._state == ClientState.CLOSED:\n            raise RuntimeError(\"Cannot send a request, as the client has been closed.\")\n\n        self._state = ClientState.OPENED\n        follow_redirects = (\n            self.follow_redirects\n            if isinstance(follow_redirects, UseClientDefault)\n            else follow_redirects\n        )\n\n        self._set_timeout(request)\n\n        auth = self._build_request_auth(request, auth)\n\n        response = self._send_handling_auth(\n            request,\n            auth=auth,\n            follow_redirects=follow_redirects,\n            history=[],\n        )"
+    },
+    {
+     "ref": "httpx/_client.py:930-962",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L930-L962",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 930,
+     "end_line": 962,
+     "snippet": "    def _send_handling_auth(\n        self,\n        request: Request,\n        auth: Auth,\n        follow_redirects: bool,\n        history: list[Response],\n    ) -> Response:\n        auth_flow = auth.sync_auth_flow(request)\n        try:\n            request = next(auth_flow)\n\n            while True:\n                response = self._send_handling_redirects(\n                    request,\n                    follow_redirects=follow_redirects,\n                    history=history,\n                )\n                try:\n                    try:\n                        next_request = auth_flow.send(response)\n                    except StopIteration:\n                        return response\n\n                    response.history = list(history)\n                    response.read()\n                    request = next_request\n                    history.append(response)\n\n                except BaseException as exc:\n                    response.close()\n                    raise exc\n        finally:\n            auth_flow.close()"
+    },
+    {
+     "ref": "httpx/_client.py:964-995",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L964-L995",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 964,
+     "end_line": 995,
+     "snippet": "    def _send_handling_redirects(\n        self,\n        request: Request,\n        follow_redirects: bool,\n        history: list[Response],\n    ) -> Response:\n        while True:\n            if len(history) > self.max_redirects:\n                raise TooManyRedirects(\n                    \"Exceeded maximum allowed redirects.\", request=request\n                )\n\n            for hook in self._event_hooks[\"request\"]:\n                hook(request)\n\n            response = self._send_single_request(request)\n            try:\n                for hook in self._event_hooks[\"response\"]:\n                    hook(response)\n                response.history = list(history)\n\n                if not response.has_redirect_location:\n                    return response\n\n                request = self._build_redirect_request(request, response)\n                history = history + [response]\n\n                if follow_redirects:\n                    response.read()\n                else:\n                    response.next_request = request\n                    return response"
+    },
+    {
+     "ref": "httpx/_client.py:1001-1014",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L1001-L1014",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 1001,
+     "end_line": 1014,
+     "snippet": "    def _send_single_request(self, request: Request) -> Response:\n        \"\"\"\n        Sends a single request, without handling any redirections.\n        \"\"\"\n        transport = self._transport_for_url(request.url)\n        start = time.perf_counter()\n\n        if not isinstance(request.stream, SyncByteStream):\n            raise RuntimeError(\n                \"Attempted to send an async request with a sync Client instance.\"\n            )\n\n        with request_context(request=request):\n            response = transport.handle_request(request)"
+    },
+    {
+     "ref": "httpx/_client.py:760-769",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_client.py#L760-L769",
+     "title": null,
+     "path": "httpx/_client.py",
+     "start_line": 760,
+     "end_line": 769,
+     "snippet": "    def _transport_for_url(self, url: URL) -> BaseTransport:\n        \"\"\"\n        Returns the transport instance that should be used for a given URL.\n        This will either be the standard connection pool, or a proxy.\n        \"\"\"\n        for pattern, transport in self._mounts.items():\n            if pattern.matches(url):\n                return self._transport if transport is None else transport\n\n        return self._transport"
+    },
+    {
+     "ref": "httpx/_transports/default.py:230-250",
+     "kind": "code",
+     "url": "https://github.com/encode/httpx/blob/b5addb64f0161ff6bfe94c124ef76f6a1fba5254/httpx/_transports/default.py#L230-L250",
+     "title": null,
+     "path": "httpx/_transports/default.py",
+     "start_line": 230,
+     "end_line": 250,
+     "snippet": "    def handle_request(\n        self,\n        request: Request,\n    ) -> Response:\n        assert isinstance(request.stream, SyncByteStream)\n        import httpcore\n\n        req = httpcore.Request(\n            method=request.method,\n            url=httpcore.URL(\n                scheme=request.url.raw_scheme,\n                host=request.url.raw_host,\n                port=request.url.port,\n                target=request.url.raw_path,\n            ),\n            headers=request.headers.raw,\n            content=request.stream,\n            extensions=request.extensions,\n        )\n        with map_httpcore_exceptions():\n            resp = self._pool.handle_request(req)"
+    }
+   ]
+  }
+ ],
+ "got": [
+  {
+   "id": "W6",
+   "category": "what",
+   "commit_sha": "66ca4e025622e1dd71f4e4f13aa6e1b79d61b069",
+   "model": "claude-sonnet-5-6",
+   "question": "What does `got.extend()` return, and how does it differ from calling `got(url, options)` with inline options?",
+   "answer": "**`got.extend(...)` returns a new `Got` instance, not a response, and sends no request.** It copies the parent's default options and handlers, merges in each argument (a plain options object, an `Options` instance or another `Got` instance) in order, and passes the result to `create()` [1][2]. `got(url, options)` instead runs a request. It returns a promise for the response, or a stream if `isStream` is set [3].\n\n```js\nconst client = got.extend({prefixUrl: 'https://httpbin.org', headers: {'x-foo': 'bar'}});\nawait client.get('headers').json(); // sends x-foo\n```\n\nHow they differ:\n\n- **Lifetime:** options given to `extend` become the new instance's defaults and are inherited by further `.extend()` calls [2]. Inline options are applied on top of the instance's defaults for that one request [3][4].\n- **Handlers:** `extend` appends `handlers` to the instance's chain [1]. A request only runs the handlers stored on the instance [3]. An inline `handlers` key is skipped during merging without an error, so it never runs [5][6].\n- **`mutableDefaults`:** it takes effect only through `extend`, where the last argument decides the value [1]. Inline, it is skipped the same way [5][6].\n- **Composing instances:** `extend` accepts other instances and combines their options and handlers [1].\n\n**What works the same:** both routes use `Options.merge()` [1][4]. Hook arrays are therefore appended to the existing ones rather than replacing them, so an inline hook runs in addition to the instance's hooks [7][8]. By default, other options that are set again are replaced [9].\n\nThe docs also note that non-enumerable properties such as `body`, `json` and `form` are not merged when extending [10].",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "documentation instances got.extend(options) returns"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "got.extend creates new instance with merged defaults"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "extend|const got: Got|makeRequest|isStream",
+      "path_glob": "source/create.ts"
+     },
+     "summary": "14 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "documentation/10-instances.md",
+      "start_line": 36,
+      "end_line": 87
+     },
+     "summary": "lines 36-87 of 105"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/create.ts",
+      "start_line": 71,
+      "end_line": 208
+     },
+     "summary": "lines 71-208 of 341"
+    },
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "documentation options merge behaviour hooks are merged, headers, searchParams replaced"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "constructor\\(input\\?|^\\tmerge\\(|_merging|set hooks\\(|set searchParams\\(|Unexpected option|this\\.merge\\(|cloneInternals|'mutableDefaults'|'handlers'|key === 'url'",
+      "path_glob": "source/core/options.ts"
+     },
+     "summary": "13 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/options.ts",
+      "start_line": 1470,
+      "end_line": 1575
+     },
+     "summary": "lines 1470-1575 of 3465"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "Merge behavior|#### Merge|Overrides existing|will be merged|are merged|\\.extend\\(",
+      "path_glob": "documentation/2-options.md"
+     },
+     "summary": "21 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "documentation/2-options.md",
+      "start_line": 568,
+      "end_line": 585
+     },
+     "summary": "lines 568-585 of 1106"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "documentation/2-options.md",
+      "start_line": 8,
+      "end_line": 16
+     },
+     "summary": "lines 8-16 of 1106"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/options.ts",
+      "start_line": 2208,
+      "end_line": 2245
+     },
+     "summary": "lines 2208-2245 of 3465"
+    }
+   ],
+   "usage": {
+    "requests": 6,
+    "tool_calls": 12,
+    "input_tokens": 75971,
+    "output_tokens": 2425
+   },
+   "latency_s": 32.41,
+   "error": null,
+   "citations": [
+    {
+     "ref": "source/create.ts:143-171",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/create.ts#L143-L171",
+     "title": null,
+     "path": "source/create.ts",
+     "start_line": 143,
+     "end_line": 171,
+     "snippet": "\tgot.extend = (...instancesOrOptions) => {\n\t\tconst options = new Options(undefined, undefined, defaults.options);\n\t\tconst handlers = [...defaults.handlers];\n\n\t\tlet mutableDefaults: boolean | undefined;\n\n\t\tfor (const value of instancesOrOptions) {\n\t\t\tif (isGotInstance(value)) {\n\t\t\t\toptions.merge(value.defaults.options);\n\t\t\t\thandlers.push(...value.defaults.handlers);\n\t\t\t\tmutableDefaults = value.defaults.mutableDefaults;\n\t\t\t} else {\n\t\t\t\tassertNoUrlInOptionsObject(value);\n\t\t\t\toptions.merge(value);\n\n\t\t\t\tif (value.handlers) {\n\t\t\t\t\thandlers.push(...value.handlers);\n\t\t\t\t}\n\n\t\t\t\tmutableDefaults = value.mutableDefaults;\n\t\t\t}\n\t\t}\n\n\t\treturn create({\n\t\t\toptions,\n\t\t\thandlers,\n\t\t\tmutableDefaults: Boolean(mutableDefaults),\n\t\t});\n\t};"
+    },
+    {
+     "ref": "documentation/10-instances.md:42-68",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/documentation/10-instances.md#L42-L68",
+     "title": null,
+     "path": "documentation/10-instances.md",
+     "start_line": 42,
+     "end_line": 68,
+     "snippet": "Configure a new `got` instance with merged default options. The options are merged with the parent instance's `defaults.options` using [`options.merge(…)`](2-options.md#merge).\n\n```js\nimport got from 'got';\n\nconst client = got.extend({\n\tprefixUrl: 'https://httpbin.org',\n\theaders: {\n\t\t'x-foo': 'bar'\n\t}\n});\n\nconst {headers} = await client.get('headers').json();\nconsole.log(headers['x-foo']); //=> 'bar'\n\nconst jsonClient = client.extend({\n\tresponseType: 'json',\n\tresolveBodyOnly: true,\n\theaders: {\n\t\t'x-lorem': 'impsum'\n\t}\n});\n\nconst {headers: headers2} = await jsonClient.get('headers');\nconsole.log(headers2['x-foo']);   //=> 'bar'\nconsole.log(headers2['x-lorem']); //=> 'impsum'\n```"
+    },
+    {
+     "ref": "source/create.ts:85-137",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/create.ts#L85-L137",
+     "title": null,
+     "path": "source/create.ts",
+     "start_line": 85,
+     "end_line": 137,
+     "snippet": "\t\tconst request = new Request(requestUrl, requestOptions, defaultOptions);\n\n\t\tif (isStream && request.options) {\n\t\t\trequest.options.isStream = true;\n\t\t}\n\n\t\tlet promise: RequestPromise | undefined;\n\n\t\tconst lastHandler = (normalized: Options): GotReturn => {\n\t\t\t// Note: `options` is `undefined` when `new Options(...)` fails\n\t\t\trequest.options = normalized;\n\t\t\tconst shouldReturnStream = normalized?.isStream ?? isStream;\n\t\t\trequest._noPipe = !shouldReturnStream;\n\t\t\tvoid request.flush();\n\n\t\t\tif (shouldReturnStream) {\n\t\t\t\treturn request;\n\t\t\t}\n\n\t\t\tpromise ??= asPromise(request);\n\n\t\t\treturn promise;\n\t\t};\n\n\t\tlet iteration = 0;\n\t\tconst iterateHandlers = (newOptions: Options): GotReturn => {\n\t\t\tconst handler = defaults.handlers[iteration++] ?? lastHandler;\n\n\t\t\tconst result = handler(newOptions, iterateHandlers) as GotReturn;\n\n\t\t\tif (is.promise(result) && !request.options?.isStream) {\n\t\t\t\tpromise ??= asPromise(request);\n\n\t\t\t\tif (result !== promise) {\n\t\t\t\t\tconst descriptors = Object.getOwnPropertyDescriptors(promise);\n\n\t\t\t\t\tfor (const key in descriptors) {\n\t\t\t\t\t\tif (key in result) {\n\t\t\t\t\t\t\t// eslint-disable-next-line @typescript-eslint/no-dynamic-delete\n\t\t\t\t\t\t\tdelete descriptors[key];\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\n\t\t\t\t\t// eslint-disable-next-line @typescript-eslint/no-floating-promises\n\t\t\t\t\tObject.defineProperties(result, descriptors);\n\t\t\t\t}\n\t\t\t}\n\n\t\t\treturn result;\n\t\t};\n\n\t\treturn iterateHandlers(request.options);\n\t};"
+    },
+    {
+     "ref": "source/core/options.ts:1470-1492",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L1470-L1492",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 1470,
+     "end_line": 1492,
+     "snippet": "\t\ttry {\n\t\t\tif (is.plainObject(input)) {\n\t\t\t\ttry {\n\t\t\t\t\tthis.merge(input);\n\t\t\t\t\tthis.merge(options);\n\t\t\t\t} finally {\n\t\t\t\t\tthis.url = input.url;\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ttry {\n\t\t\t\t\tthis.merge(options);\n\t\t\t\t} finally {\n\t\t\t\t\tif (options?.url !== undefined) {\n\t\t\t\t\t\tif (input === undefined) {\n\t\t\t\t\t\t\tthis.url = options.url;\n\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tthrow new TypeError('The `url` option is mutually exclusive with the `input` argument');\n\t\t\t\t\t\t}\n\t\t\t\t\t} else if (input !== undefined) {\n\t\t\t\t\t\tthis.url = input;\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}"
+    },
+    {
+     "ref": "source/core/options.ts:1430-1430",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L1430-L1430",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 1430,
+     "end_line": 1430,
+     "snippet": "const nonMergeableKeys: ReadonlySet<string> = new Set(['mutableDefaults', 'handlers', 'url', 'preserveHooks', 'isStream', '__proto__']);"
+    },
+    {
+     "ref": "source/core/options.ts:1527-1530",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L1527-L1530",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 1527,
+     "end_line": 1530,
+     "snippet": "\t\t\tfor (const key of Object.keys(options)) {\n\t\t\t\tif (nonMergeableKeys.has(key)) {\n\t\t\t\t\tcontinue;\n\t\t\t\t}"
+    },
+    {
+     "ref": "source/core/options.ts:2231-2235",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L2231-L2235",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 2231,
+     "end_line": 2235,
+     "snippet": "\t\t\tif (this.#merging) {\n\t\t\t\tif (hooks) {\n\t\t\t\t\t// @ts-expect-error FIXME\n\t\t\t\t\tthis.#internals.hooks[typedKnownHookEvent].push(...hooks);\n\t\t\t\t}"
+    },
+    {
+     "ref": "documentation/2-options.md:575-576",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/documentation/2-options.md#L575-L576",
+     "title": null,
+     "path": "documentation/2-options.md",
+     "start_line": 575,
+     "end_line": 576,
+     "snippet": "#### **Merge behavior:**\n> - Merges arrays via `[...hooksArray, ...next]`"
+    },
+    {
+     "ref": "documentation/2-options.md:14-15",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/documentation/2-options.md#L14-L15",
+     "title": null,
+     "path": "documentation/2-options.md",
+     "start_line": 14,
+     "end_line": 15,
+     "snippet": "When an option is already set, setting it again replaces it with a deep clone by default.\\\nOtherwise the merge behavior is documented in the corresponding section for the option."
+    },
+    {
+     "ref": "documentation/10-instances.md:39-40",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/documentation/10-instances.md#L39-L40",
+     "title": null,
+     "path": "documentation/10-instances.md",
+     "start_line": 39,
+     "end_line": 40,
+     "snippet": "**Note:**\n> - Properties that are not enumerable, such as `body`, `json`, and `form`, will not be merged."
+    }
+   ]
+  },
+  {
+   "id": "H6",
+   "category": "how",
+   "commit_sha": "66ca4e025622e1dd71f4e4f13aa6e1b79d61b069",
+   "model": "claude-sonnet-5-6",
+   "question": "How does got determine whether and how long to wait before retrying a failed request -- specifically, what inputs does it use to compute the delay?",
+   "answer": "got computes a default delay (`computedValue`) in `calculateRetryDelay`, then passes it to `retry.calculateDelay`. The final result is the wait in milliseconds, and a falsy value such as `0` means no timed retry. [1][2]\n\n**Inputs**\n- **`attemptCount`:** `retryCount + 1`, or just `retryCount` for a `RetryError`. [3]\n- **The error:** its name, code, request method and, if there is a response, its status code. [1]\n- **`retryAfter`:** taken from the `Retry-After` response header. A number is read as seconds and multiplied by 1000. Otherwise it is parsed as a date minus `Date.now()`, and a result of zero or less becomes `1`. [4]\n- **`retry` options:** `limit`, `methods`, `statusCodes`, `errorCodes`, `backoffLimit`, `noise` and `maxRetryAfter`. [1][4]\n- **`timeout.request`:** the ceiling for `Retry-After` when `maxRetryAfter` is unset. If both are unset, the ceiling is infinite. [4]\n\n**Decision order**\n1. A `RetryError` returns `1` ms immediately, before any of the checks below. [1]\n2. If `attemptCount > limit`, it returns `0`. [1]\n3. The method must be in `methods`, and either the error code is in `errorCodes` or the status code is in `statusCodes`. Otherwise it returns `0`. [1]\n4. If there is a response and `retryAfter` is truthy, it returns `retryAfter`, or `0` if that exceeds the ceiling. Backoff and noise are not applied. A header of `0` is falsy, so it falls through to the next steps. [1][4]\n5. A 413 response without a usable `Retry-After` returns `0`. [1]\n6. Otherwise the delay is `min(2^(attemptCount-1) * 1000, backoffLimit) + Math.random() * noise`. The noise is added after the cap, so the delay can exceed `backoffLimit`. [1]\n\n**Your override**\n- `calculateDelay` receives `attemptCount`, `retryOptions`, `error`, `retryAfter` and `computedValue`. The default just returns `computedValue`. [4][5]\n- With `enforceRetryRules: true` (the default), a `computedValue` of `0` skips your function. With `false`, it is always called and can override the rules. [4][5]\n\n**Defaults**\n- `methods`: GET, PUT, HEAD, DELETE, OPTIONS, TRACE (not POST). [5]\n- `statusCodes`: 408, 413, 429, 500, 502, 503, 504, 521, 522, 524. [5]\n- `errorCodes`: `ETIMEDOUT`, `ECONNRESET`, `EADDRINUSE`, `ECONNREFUSED`, `EPIPE`, `ENOTFOUND`, `ENETUNREACH`, `EAI_AGAIN`. [5]\n- `backoffLimit` is infinite and `noise` is 100. The documented default `limit` is 2. [5][6]\n\nThis calculation only runs if something is listening for the `retry` event. [7]\n\nThe doc comment in `options.ts` gives the formula as `1000 * Math.pow(2, retry)` with `retry` starting from 1. That is double what the code computes, so go by the code. [8][1]",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "search_code",
+     "args": {
+      "query": "calculate retry delay calculateDelay retry-after backoff"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "calculateDelay|computedValue|retryAfter|maxRetryAfter|backoffLimit|noise|enforceRetryRules",
+      "path_glob": "source/**"
+     },
+     "summary": "55 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/index.ts",
+      "start_line": 475,
+      "end_line": 600
+     },
+     "summary": "lines 475-600 of 2523"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/options.ts",
+      "start_line": 1150,
+      "end_line": 1190
+     },
+     "summary": "lines 1150-1190 of 3465"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/calculate-retry-delay.ts",
+      "start_line": 1,
+      "end_line": 120
+     },
+     "summary": "lines 1-42 of 42"
+    },
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "attemptCount\\b.*=|retryCount \\+ 1|on(ce)?\\('retry'",
+      "path_glob": "source/**"
+     },
+     "summary": "6 matches"
+    }
+   ],
+   "usage": {
+    "requests": 5,
+    "tool_calls": 6,
+    "input_tokens": 53767,
+    "output_tokens": 3632
+   },
+   "latency_s": 31.9,
+   "error": null,
+   "citations": [
+    {
+     "ref": "source/core/calculate-retry-delay.ts:5-40",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/calculate-retry-delay.ts#L5-L40",
+     "title": null,
+     "path": "source/core/calculate-retry-delay.ts",
+     "start_line": 5,
+     "end_line": 40,
+     "snippet": "const calculateRetryDelay: Returns<RetryFunction, number> = ({\n\tattemptCount,\n\tretryOptions,\n\terror,\n\tretryAfter,\n\tcomputedValue,\n}) => {\n\tif (error.name === 'RetryError') {\n\t\treturn 1;\n\t}\n\n\tif (attemptCount > retryOptions.limit) {\n\t\treturn 0;\n\t}\n\n\tconst hasMethod = retryOptions.methods.includes(error.options.method);\n\tconst hasErrorCode = retryOptions.errorCodes.includes(error.code);\n\tconst hasStatusCode = error.response && retryOptions.statusCodes.includes(error.response.statusCode);\n\tif (!hasMethod || (!hasErrorCode && !hasStatusCode)) {\n\t\treturn 0;\n\t}\n\n\tif (error.response) {\n\t\tif (retryAfter) {\n\t\t\t// In this case `computedValue` is `options.request.timeout`\n\t\t\treturn retryAfter > computedValue ? 0 : retryAfter;\n\t\t}\n\n\t\tif (error.response.statusCode === 413) {\n\t\t\treturn 0;\n\t\t}\n\t}\n\n\tconst noise = Math.random() * retryOptions.noise;\n\treturn Math.min(((2 ** (attemptCount - 1)) * 1000), retryOptions.backoffLimit) + noise;\n};"
+    },
+    {
+     "ref": "source/core/index.ts:551-558",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L551-L558",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 551,
+     "end_line": 558,
+     "snippet": "\t\t\t\tif (backoff) {\n\t\t\t\t\tawait new Promise<void>(resolve => {\n\t\t\t\t\t\tconst timeout = setTimeout(resolve, backoff);\n\t\t\t\t\t\tthis._stopRetry = () => {\n\t\t\t\t\t\t\tclearTimeout(timeout);\n\t\t\t\t\t\t\tresolve();\n\t\t\t\t\t\t};\n\t\t\t\t\t});"
+    },
+    {
+     "ref": "source/core/index.ts:474-474",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L474-L474",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 474,
+     "end_line": 474,
+     "snippet": "\t\tconst attemptCount = this.retryCount + (error.name === 'RetryError' ? 0 : 1);"
+    },
+    {
+     "ref": "source/core/index.ts:506-544",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L506-L544",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 506,
+     "end_line": 544,
+     "snippet": "\t\t\t\t\tlet retryAfter;\n\t\t\t\t\tif (response && 'retry-after' in response.headers) {\n\t\t\t\t\t\tretryAfter = Number(response.headers['retry-after']);\n\t\t\t\t\t\tif (Number.isNaN(retryAfter)) {\n\t\t\t\t\t\t\tretryAfter = Date.parse(response.headers['retry-after']!) - Date.now();\n\n\t\t\t\t\t\t\tif (retryAfter <= 0) {\n\t\t\t\t\t\t\t\tretryAfter = 1;\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tretryAfter *= 1000;\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\n\t\t\t\t\tconst retryOptions = options.retry as RetryOptions;\n\n\t\t\t\t\tconst computedValue = calculateRetryDelay({\n\t\t\t\t\t\tattemptCount,\n\t\t\t\t\t\tretryOptions,\n\t\t\t\t\t\terror: typedError,\n\t\t\t\t\t\tretryAfter,\n\t\t\t\t\t\tcomputedValue: retryOptions.maxRetryAfter ?? options.timeout.request ?? Number.POSITIVE_INFINITY,\n\t\t\t\t\t});\n\n\t\t\t\t\t// When enforceRetryRules is true, respect the retry rules (limit, methods, statusCodes, errorCodes)\n\t\t\t\t\t// before calling the user's calculateDelay function. If computedValue is 0 (meaning retry is not allowed\n\t\t\t\t\t// based on these rules), skip calling calculateDelay entirely.\n\t\t\t\t\t// When false, always call calculateDelay, allowing it to override retry decisions.\n\t\t\t\t\tif (retryOptions.enforceRetryRules && computedValue === 0) {\n\t\t\t\t\t\tbackoff = 0;\n\t\t\t\t\t} else {\n\t\t\t\t\t\tbackoff = await retryOptions.calculateDelay({\n\t\t\t\t\t\t\tattemptCount,\n\t\t\t\t\t\t\tretryOptions,\n\t\t\t\t\t\t\terror: typedError,\n\t\t\t\t\t\t\tretryAfter,\n\t\t\t\t\t\t\tcomputedValue,\n\t\t\t\t\t\t});\n\t\t\t\t\t}"
+    },
+    {
+     "ref": "source/core/options.ts:1150-1183",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L1150-L1183",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 1150,
+     "end_line": 1183,
+     "snippet": "\t\t\t'GET',\n\t\t\t'PUT',\n\t\t\t'HEAD',\n\t\t\t'DELETE',\n\t\t\t'OPTIONS',\n\t\t\t'TRACE',\n\t\t],\n\t\tstatusCodes: [\n\t\t\t408,\n\t\t\t413,\n\t\t\t429,\n\t\t\t500,\n\t\t\t502,\n\t\t\t503,\n\t\t\t504,\n\t\t\t521,\n\t\t\t522,\n\t\t\t524,\n\t\t],\n\t\terrorCodes: [\n\t\t\t'ETIMEDOUT',\n\t\t\t'ECONNRESET',\n\t\t\t'EADDRINUSE',\n\t\t\t'ECONNREFUSED',\n\t\t\t'EPIPE',\n\t\t\t'ENOTFOUND',\n\t\t\t'ENETUNREACH',\n\t\t\t'EAI_AGAIN',\n\t\t],\n\t\tmaxRetryAfter: undefined,\n\t\tcalculateDelay: ({computedValue}) => computedValue,\n\t\tbackoffLimit: Number.POSITIVE_INFINITY,\n\t\tnoise: 100,\n\t\tenforceRetryRules: true,"
+    },
+    {
+     "ref": "documentation/7-retry.md:14-43",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/documentation/7-retry.md#L14-L43",
+     "title": null,
+     "path": "documentation/7-retry.md",
+     "start_line": 14,
+     "end_line": 43,
+     "snippet": "### `retry`\n\n**Type: `object`**\\\n**Default:**\n\n```js\n{\n\tlimit: 2,\n\tmethods: [\n\t\t'GET',\n\t\t'PUT',\n\t\t'HEAD',\n\t\t'DELETE',\n\t\t'OPTIONS',\n\t\t'TRACE'\n\t],\n\tstatusCodes: [\n\t\t408,\n\t\t413,\n\t\t429,\n\t\t500,\n\t\t502,\n\t\t503,\n\t\t504,\n\t\t521,\n\t\t522,\n\t\t524\n\t],\n\terrorCodes: [\n\t\t'ETIMEDOUT',"
+    },
+    {
+     "ref": "source/core/index.ts:502-502",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L502-L502",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 502,
+     "end_line": 502,
+     "snippet": "\t\t\tif (this.listenerCount('retry') !== 0) {"
+    },
+    {
+     "ref": "source/core/options.ts:601-601",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L601-L601",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 601,
+     "end_line": 601,
+     "snippet": "Delays between retries counts with function `1000 * Math.pow(2, retry) + Math.random() * 100`, where `retry` is attempt number (starts from 1)."
+    }
+   ]
+  },
+  {
+   "id": "WH6",
+   "category": "where",
+   "commit_sha": "66ca4e025622e1dd71f4e4f13aa6e1b79d61b069",
+   "model": "claude-sonnet-5-6",
+   "question": "Where in got's source is the decision made to use the `Retry-After` response header to override the computed retry delay?",
+   "answer": "The override decision is in `calculateRetryDelay`, at `source/core/calculate-retry-delay.ts` lines 27-31. If there is a response and `retryAfter` is truthy, it returns `retryAfter` instead of the exponential backoff, without added noise. If `retryAfter > computedValue`, it returns `0`, so there is no retry. [1]\n\n- **Earlier checks take priority.** A `RetryError`, an exceeded `limit`, or a disallowed method, error code or status code returns before `Retry-After` is considered. [2]\n- **Parsing happens in the caller.** `source/core/index.ts` lines 506-518 converts the header to milliseconds, from either seconds or an HTTP date (a date in the past becomes `1`). [3]\n- **The cap comes from the caller too.** Here `computedValue` is `retry.maxRetryAfter`, falling back to `timeout.request`, then infinity. [4]\n- **The result can still be changed.** The caller passes it to `retryOptions.calculateDelay`, which determines the final `backoff`. It skips that call if `enforceRetryRules` is set and the computed value is `0`. [5]",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "retry-after|retryAfter",
+      "path_glob": "source/**"
+     },
+     "summary": "14 matches"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/calculate-retry-delay.ts",
+      "start_line": 1,
+      "end_line": 45
+     },
+     "summary": "lines 1-42 of 42"
+    },
+    {
+     "tool": "read_file",
+     "args": {
+      "path": "source/core/index.ts",
+      "start_line": 495,
+      "end_line": 565
+     },
+     "summary": "lines 495-565 of 2523"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 3,
+    "input_tokens": 14274,
+    "output_tokens": 852
+   },
+   "latency_s": 13.77,
+   "error": null,
+   "citations": [
+    {
+     "ref": "source/core/calculate-retry-delay.ts:27-31",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/calculate-retry-delay.ts#L27-L31",
+     "title": null,
+     "path": "source/core/calculate-retry-delay.ts",
+     "start_line": 27,
+     "end_line": 31,
+     "snippet": "\tif (error.response) {\n\t\tif (retryAfter) {\n\t\t\t// In this case `computedValue` is `options.request.timeout`\n\t\t\treturn retryAfter > computedValue ? 0 : retryAfter;\n\t\t}"
+    },
+    {
+     "ref": "source/core/calculate-retry-delay.ts:12-25",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/calculate-retry-delay.ts#L12-L25",
+     "title": null,
+     "path": "source/core/calculate-retry-delay.ts",
+     "start_line": 12,
+     "end_line": 25,
+     "snippet": "\tif (error.name === 'RetryError') {\n\t\treturn 1;\n\t}\n\n\tif (attemptCount > retryOptions.limit) {\n\t\treturn 0;\n\t}\n\n\tconst hasMethod = retryOptions.methods.includes(error.options.method);\n\tconst hasErrorCode = retryOptions.errorCodes.includes(error.code);\n\tconst hasStatusCode = error.response && retryOptions.statusCodes.includes(error.response.statusCode);\n\tif (!hasMethod || (!hasErrorCode && !hasStatusCode)) {\n\t\treturn 0;\n\t}"
+    },
+    {
+     "ref": "source/core/index.ts:506-518",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L506-L518",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 506,
+     "end_line": 518,
+     "snippet": "\t\t\t\t\tlet retryAfter;\n\t\t\t\t\tif (response && 'retry-after' in response.headers) {\n\t\t\t\t\t\tretryAfter = Number(response.headers['retry-after']);\n\t\t\t\t\t\tif (Number.isNaN(retryAfter)) {\n\t\t\t\t\t\t\tretryAfter = Date.parse(response.headers['retry-after']!) - Date.now();\n\n\t\t\t\t\t\t\tif (retryAfter <= 0) {\n\t\t\t\t\t\t\t\tretryAfter = 1;\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tretryAfter *= 1000;\n\t\t\t\t\t\t}\n\t\t\t\t\t}"
+    },
+    {
+     "ref": "source/core/index.ts:522-528",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L522-L528",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 522,
+     "end_line": 528,
+     "snippet": "\t\t\t\t\tconst computedValue = calculateRetryDelay({\n\t\t\t\t\t\tattemptCount,\n\t\t\t\t\t\tretryOptions,\n\t\t\t\t\t\terror: typedError,\n\t\t\t\t\t\tretryAfter,\n\t\t\t\t\t\tcomputedValue: retryOptions.maxRetryAfter ?? options.timeout.request ?? Number.POSITIVE_INFINITY,\n\t\t\t\t\t});"
+    },
+    {
+     "ref": "source/core/index.ts:534-544",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L534-L544",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 534,
+     "end_line": 544,
+     "snippet": "\t\t\t\t\tif (retryOptions.enforceRetryRules && computedValue === 0) {\n\t\t\t\t\t\tbackoff = 0;\n\t\t\t\t\t} else {\n\t\t\t\t\t\tbackoff = await retryOptions.calculateDelay({\n\t\t\t\t\t\t\tattemptCount,\n\t\t\t\t\t\t\tretryOptions,\n\t\t\t\t\t\t\terror: typedError,\n\t\t\t\t\t\t\tretryAfter,\n\t\t\t\t\t\t\tcomputedValue,\n\t\t\t\t\t\t});\n\t\t\t\t\t}"
+    }
+   ]
+  },
+  {
+   "id": "T4",
+   "category": "topology",
+   "commit_sha": "66ca4e025622e1dd71f4e4f13aa6e1b79d61b069",
+   "model": "claude-sonnet-5-6",
+   "question": "Which internal got source files directly import from `source/core/errors.ts` (where `RequestError` and the other error classes are defined)?",
+   "answer": "Five files under `source/` directly import from `source/core/errors.ts` (as `errors.js`), and one more re-exports it [1][2][3][4][5][6].\n\n**Imports:**\n- `source/as-promise/index.ts`: the import block ending at line 7 [1]\n- `source/core/index.ts`: the import block ending at line 61 [2]\n- `source/core/response.ts`: imports `RequestError` (line 3) [3]\n- `source/core/diagnostics-channel.ts`: type-only import of `RequestError` (line 4) [4]\n- `source/core/options.ts`: type-only import of `RequestError` (line 31) [5]\n\n**Re-export:**\n- `source/index.ts`: `export * from './core/errors.js'` (line 20), which exposes the error classes from that entry point [6]",
+   "abstained": false,
+   "quotes": [],
+   "trace": [
+    {
+     "tool": "grep",
+     "args": {
+      "pattern": "errors(\\.js|\\.ts)?['\"]",
+      "path_glob": "source/**"
+     },
+     "summary": "6 matches"
+    }
+   ],
+   "usage": {
+    "requests": 3,
+    "tool_calls": 1,
+    "input_tokens": 12747,
+    "output_tokens": 1161
+   },
+   "latency_s": 14.25,
+   "error": null,
+   "citations": [
+    {
+     "ref": "source/as-promise/index.ts:7-7",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/as-promise/index.ts#L7-L7",
+     "title": null,
+     "path": "source/as-promise/index.ts",
+     "start_line": 7,
+     "end_line": 7,
+     "snippet": "} from '../core/errors.js';"
+    },
+    {
+     "ref": "source/core/index.ts:61-61",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/index.ts#L61-L61",
+     "title": null,
+     "path": "source/core/index.ts",
+     "start_line": 61,
+     "end_line": 61,
+     "snippet": "} from './errors.js';"
+    },
+    {
+     "ref": "source/core/response.ts:3-3",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/response.ts#L3-L3",
+     "title": null,
+     "path": "source/core/response.ts",
+     "start_line": 3,
+     "end_line": 3,
+     "snippet": "import {RequestError} from './errors.js';"
+    },
+    {
+     "ref": "source/core/diagnostics-channel.ts:4-4",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/diagnostics-channel.ts#L4-L4",
+     "title": null,
+     "path": "source/core/diagnostics-channel.ts",
+     "start_line": 4,
+     "end_line": 4,
+     "snippet": "import type {RequestError} from './errors.js';"
+    },
+    {
+     "ref": "source/core/options.ts:31-31",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/core/options.ts#L31-L31",
+     "title": null,
+     "path": "source/core/options.ts",
+     "start_line": 31,
+     "end_line": 31,
+     "snippet": "import type {RequestError} from './errors.js';"
+    },
+    {
+     "ref": "source/index.ts:20-20",
+     "kind": "code",
+     "url": "https://github.com/sindresorhus/got/blob/66ca4e025622e1dd71f4e4f13aa6e1b79d61b069/source/index.ts#L20-L20",
+     "title": null,
+     "path": "source/index.ts",
+     "start_line": 20,
+     "end_line": 20,
+     "snippet": "export * from './core/errors.js';"
+    }
+   ]
+  },
+  {
+   "id": "Y9",
+   "category": "why",
+   "commit_sha": "66ca4e025622e1dd71f4e4f13aa6e1b79d61b069",
+   "model": "claude-sonnet-5-6",
+   "question": "Why did got rewrite its retry functionality in v9, and what was the limitation of the previous approach?",
+   "answer": "The v9.0.0 release notes say the retry functionality was rewritten for two reasons: to improve its reliability, and to support retrying on HTTP status codes. The limitation of the old approach was that it only retried on some network failures, not on HTTP status codes [1].\n\nThe same release renamed the option from `retries` to `retry`. It now accepts either a number or an object that configures the retry count, status codes, methods and a function deciding how to retry [1]. The notes point to commit 98b5664 for the change, which came from PR #508, \"Support retrying on some HTTP status codes and generally improve the retry functionality\" [1][2].",
+   "abstained": false,
+   "quotes": [
+    {
+     "ref": "release:v9.0.0",
+     "quote": "was rewritten to improve its reliability and to support retrying on HTTP status codes. Previously, it only retried on some network failures."
+    }
+   ],
+   "trace": [
+    {
+     "tool": "search_history",
+     "args": {
+      "query": "rewrite retry functionality v9 limitation"
+     },
+     "summary": "8 results"
+    },
+    {
+     "tool": "read_thread",
+     "args": {
+      "ref": "release:v9.0.0",
+      "offset": 0
+     },
+     "summary": "v9.0.0 (chars 0-5309 of 5309)"
+    }
+   ],
+   "usage": {
+    "requests": 2,
+    "tool_calls": 2,
+    "input_tokens": 11318,
+    "output_tokens": 486
+   },
+   "latency_s": 8.01,
+   "error": null,
+   "citations": [
+    {
+     "ref": "release:v9.0.0",
+     "kind": "release",
+     "url": "https://github.com/sindresorhus/got/releases/tag/v9.0.0",
+     "title": "v9.0.0",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "v9.0.0\nRelease v9.0.0 on 2018-08-04\n\nGot version 9 is a massive release! Many new awesome features and we have pretty much fixed all the open issues regarding Got bugs on the issue tracker.\r\n\r\n> Got is a human-friendly and powerful HTTP request library for Node.js\r\n\r\n## Breaking changes\r\n\r\n- Requires Node.js 8.\r\n    You might ask, why not follow the Node.js LTS cycle and target Node.js 6. In short, async/await and WHATWG URL, which enabled us to simplify the codebase and reduce the dependency-tree considerably. Got v8 is a stable release, and you can continue using that if you need to support Node.js 6.\r\n- The [retry functionality](https://github.com/sindresorhus/got#retry) was rewritten to improve its reliability and to support retrying on HTTP status codes. Previously, it only retried on some network failures. https://github.com/sindresorhus/got/commit/98b566444c9dd103af14281ace61fe2bd17d4f49\r\n    The option was renamed from `retries` to `retry` and it now accepts either a number of retries or an object with the ability to specify the number of retries, HTTP status codes and methods to retry on, and a function to decide how to retry. See the [docs](https://github.com/sindresorhus/got#retry) for more.\r\n    Migration:\r\n        - `{ retries: 4 }` → `{ retry: 4 }`\r\n        - `{ retries: () => { … } }` → `{ retry: { retries: () => { … } } }`\r\n- Renamed the `.canceled` property to `.isCanceled`. https://github.com/sindresorhus/got/commit/00fdeea9395225f1ca0f25230f5dfcc4010e3af0\r\n"
+    },
+    {
+     "ref": "PR#508",
+     "kind": "pr",
+     "url": "https://github.com/sindresorhus/got/pull/508",
+     "title": "Support retrying on some HTTP status codes and generally improve the retry functionality",
+     "path": null,
+     "start_line": null,
+     "end_line": null,
+     "snippet": "Support retrying on some HTTP status codes and generally improve the retry functionality\nPR#508 by @szmarczak on 2018-07-09 (merged)\n\nFixes #417 \r\nFixes #379\n\n--- comment by @sindresorhus ---\nThis needs more tests as there are quite a few moving pieces here.\r\n\r\n- Needs a test to see what happens when you specify an empty array for `methods`. Same with `statusCodes`.\r\n- Some more variations of the options.\n\n--- comment by @sindresorhus ---\nThis is looking very good. I'm excited to see this land.\n\n--- comment by @sindresorhus ---\nDon't forget that `413` should *only* be retried if the `Retry-After` header is valid, while `429` and `503` can be retried even without the `Retry-After` header, but should adhere to it if it exists. I would also like to see a test for this; One that proves `413` is not retried without a `Retry-After` header and one that proves `429` and `503` are retried even without a `Retry-After` header).\n\n--- comment by @sindresorhus ---\nThis is super awesome! Huge 🙌 to @szmarczak for implementing this very complicated logic.\n\n--- comment by @sindresorhus ---\n@brandon93s Please do give this a look and comment here if you see anything I missed ;)\n\n--- review comment by @sindresorhus on readme.md ---\n`method` => `methods`\n\n--- review comment by @sindresorhus on readme.md ---\nI think we should link up (to MDN) the status codes (like I did in the issue), so people can quickly check what they mean. Would save them some time.\n\n--- review comment by @sindresorhus on sou"
+    }
+   ]
+  }
+ ]
+}

@@ -186,3 +186,12 @@ button[type='submit']:disabled { opacity: 0.5; cursor: default; }
   text-decoration: underline;
   cursor: pointer;
 }
+
+.model-panel { margin-top: 12px; }
+.model-panel select {
+  width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); padding: 8px 10px;
+}
+button.secondary {
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-subtle); padding: 8px 14px; cursor: pointer;
+}
+button.secondary:disabled { opacity: 0.5; cursor: default; }

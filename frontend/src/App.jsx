@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { askStream, checkFreshness, ingestRepo, listRepos } from './api.js';
+import {
+  askStream,
+  checkFreshness,
+  getConfig,
+  getExamples,
+  ingestRepo,
+  listRepos,
+  loadCredentials,
+  searchEvidence,
+} from './api.js';
 import Sidebar from './components/Sidebar.jsx';
 import Turn from './components/Turn.jsx';
 
@@ -30,6 +39,9 @@ export default function App() {
   const [question, setQuestion] = useState('');
   const [loadError, setLoadError] = useState(null);
   const [freshness, setFreshness] = useState(null);
+  const [config, setConfig] = useState(null);
+  const [credentials, setCredentials] = useState(loadCredentials);
+  const [examples, setExamples] = useState([]);
   const bottomRef = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -45,6 +57,9 @@ export default function App() {
 
   useEffect(() => {
     refresh();
+    getConfig()
+      .then(setConfig)
+      .catch(() => {});
   }, [refresh]);
 
   // Poll while any repository is being indexed.
@@ -62,19 +77,26 @@ export default function App() {
   const indexedSha = repo?.commit_sha;
   useEffect(() => {
     setFreshness(null);
-    if (!selectedId || !indexedSha) return undefined;
+    setExamples([]);
+    if (!selectedId || !indexedSha || !config) return undefined;
     let current = true;
-    checkFreshness(selectedId)
-      .then((f) => current && setFreshness(f))
+    getExamples(selectedId)
+      .then((e) => current && setExamples(e))
       .catch(() => {});
+    if (!config.public) {
+      checkFreshness(selectedId)
+        .then((f) => current && setFreshness(f))
+        .catch(() => {});
+    }
     return () => {
       current = false;
     };
-  }, [selectedId, indexedSha]);
+  }, [selectedId, indexedSha, config]);
   const busy = turns.some((t) => t.status === 'running');
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    // To the start of the newest answer, which may be longer than the screen.
+    bottomRef.current?.previousElementSibling?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [turns.length]);
 
   function updateTurn(repoId, turnId, update) {
@@ -84,16 +106,49 @@ export default function App() {
     }));
   }
 
+  // On the public demo the server has no model of its own: a question needs the visitor's key.
+  const canAsk = !config?.public || Boolean(credentials);
+
+  function addTurn(repoId, turn) {
+    const id = crypto.randomUUID();
+    setTurnsByRepo((all) => ({ ...all, [repoId]: [...(all[repoId] ?? []), { id, steps: [], ...turn }] }));
+    return id;
+  }
+
+  function showExample(example) {
+    addTurn(repo.id, {
+      question: example.question,
+      status: 'done',
+      steps: example.trace.map((t, i) => ({ ...t, id: i, done: true })),
+      result: example,
+      saved: true,
+    });
+  }
+
+  async function search(text) {
+    const q = text.trim();
+    if (q.length < 3 || !repo || busy) return;
+    const repoId = repo.id;
+    const turnId = addTurn(repoId, { question: q, status: 'running', searching: true });
+    setQuestion('');
+    try {
+      const { citations } = await searchEvidence(repoId, q);
+      updateTurn(repoId, turnId, (t) => ({ ...t, status: 'done', evidence: citations }));
+    } catch (err) {
+      updateTurn(repoId, turnId, (t) => ({ ...t, status: 'error', error: err.message }));
+    }
+  }
+
   async function ask(text) {
+    if (!canAsk) {
+      search(text);
+      return;
+    }
     const q = text.trim();
     if (!q || !repo || busy) return;
     const repoId = repo.id;
-    const turnId = crypto.randomUUID();
     setQuestion('');
-    setTurnsByRepo((all) => ({
-      ...all,
-      [repoId]: [...(all[repoId] ?? []), { id: turnId, question: q, status: 'running', steps: [] }],
-    }));
+    const turnId = addTurn(repoId, { question: q, status: 'running' });
 
     const onEvent = (event) => {
       if (event.type === 'tool_call') {
@@ -127,7 +182,15 @@ export default function App() {
 
   return (
     <div className="layout">
-      <Sidebar repos={repos} selectedId={selectedId} onSelect={setSelectedId} onIngest={handleIngest} />
+      <Sidebar
+        repos={repos}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        onIngest={handleIngest}
+        config={config}
+        credentials={credentials}
+        onCredentials={setCredentials}
+      />
 
       <main className="main">
         {loadError && <div className="banner error-text">{loadError}</div>}
@@ -174,8 +237,22 @@ export default function App() {
             <section className="conversation">
               {turns.length === 0 && (
                 <div className="samples">
-                  <p className="muted">Try one of these, or ask your own. Each question is answered independently.</p>
-                  {samples.map((s) => (
+                  {examples.length > 0 && (
+                    <>
+                      <p className="muted">Saved answers, free to open. No key needed.</p>
+                      {examples.map((e) => (
+                        <button key={e.id} className="sample" onClick={() => showExample(e)}>
+                          {e.question}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  <p className="muted">
+                    {canAsk
+                      ? 'Try one of these, or ask your own. Each question is answered independently.'
+                      : 'You can also search the evidence below for free. To get written answers to your own questions, add your own AI key in the side panel.'}
+                  </p>
+                  {canAsk && samples.map((s) => (
                     <button key={s} className="sample" onClick={() => ask(s)}>
                       {s}
                     </button>
@@ -204,12 +281,23 @@ export default function App() {
                     ask(question);
                   }
                 }}
-                placeholder={`Ask about ${repo.name}… (Enter to send)`}
+                placeholder={canAsk ? `Ask about ${repo.name}… (Enter to send)` : `Search ${repo.name}'s code and history… (free, no key)`}
                 rows={2}
                 aria-label="Question"
               />
+              {canAsk && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Show matching code and history without using an AI model"
+                  disabled={busy || question.trim().length < 3}
+                  onClick={() => search(question)}
+                >
+                  Search only
+                </button>
+              )}
               <button type="submit" disabled={busy || question.trim().length < 3}>
-                {busy ? 'Working…' : 'Ask'}
+                {busy ? 'Working…' : canAsk ? 'Ask' : 'Search'}
               </button>
             </form>
           </>
