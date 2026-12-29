@@ -235,7 +235,7 @@ def _add_visitor_repo(req: IngestRequest) -> dict:
             if any(r["status"] in ("queued", "ingesting") for r in repos):
                 raise HTTPException(409, "The demo is indexing another repository. Try again in a minute.")
             added = sorted((r for r in repos if r["added_by_visitor"] and r["id"] != repo_id),
-                           key=lambda r: r["updated_at"])
+                           key=lambda r: (r["status"] != "failed", r["updated_at"]))  # failed ones go first
             for old in added[:max(0, len(added) - MAX_VISITOR_REPOS + 1)]:
                 _forget(conn, old["id"])
             if existing:

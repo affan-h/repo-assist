@@ -102,6 +102,14 @@ def test_only_the_newest_visitor_repositories_are_kept(ingested_repo, adding, mo
     assert ids == {ingested_repo, "b", "c", "d"}  # the prebuilt one is never evicted
 
 
+def test_failed_repositories_are_dropped_before_working_ones(adding, monkeypatch):
+    clock = iter(f"2027-01-01T00:00:{n:02d}+00:00" for n in range(60))
+    monkeypatch.setattr(store, "now_iso", lambda: next(clock))
+    for name, status in (("a", "ready"), ("b", "failed"), ("c", "ready"), ("d", "ready")):
+        add(adding, f"acme/{name}", status=status)
+    assert {r["id"] for r in adding.get("/api/repos").json()} == {"a", "c", "d"}
+
+
 def test_visitors_cannot_replace_a_prebuilt_repository(ingested_repo, adding):
     before = adding.get(f"/api/repos/{ingested_repo}").json()
     assert adding.post("/api/repos", json={"url": "acme/widget", "ref": "other"}).json() == before
