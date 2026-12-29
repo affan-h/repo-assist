@@ -3,7 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from repo_assist import api, store
+from repo_assist import api, store, vectors
 
 
 @pytest.fixture
@@ -17,6 +17,17 @@ def test_list_and_get_repo(ingested_repo, client):
     assert [r["id"] for r in repos] == [ingested_repo]
     assert client.get(f"/api/repos/{ingested_repo}").json()["status"] == "ready"
     assert client.get("/api/repos/nope").status_code == 404
+
+
+@pytest.mark.parametrize("backend", ["exact", "qdrant"], indirect=True)
+def test_remove_repo_deletes_its_index_and_files(ingested_repo, client, data_dir):
+    assert client.delete(f"/api/repos/{ingested_repo}").status_code == 204
+    assert client.get("/api/repos").json() == []
+    assert list((data_dir / "repos").glob(f"{ingested_repo}*")) == []
+    with store.session() as conn:
+        assert conn.execute("SELECT (SELECT count(*) FROM chunks) + (SELECT count(*) FROM chunks_fts)").fetchone()[0] == 0
+    if vectors.get_index().name == "qdrant":
+        assert vectors.get_index().client.get_collections().collections == []
 
 
 def test_create_repo_rejects_bad_urls(client):

@@ -1,9 +1,9 @@
-"""Save the agent's answers from the evaluation as the demo's free sample answers.
+"""Save answers the evaluation as the demo's free sample answers.
 
     python evals/export_examples.py
 
-Reads each split's answers.jsonl and writes src/repo_assist/examples.json. Only agent answers in which
-the judge found every key fact are used, so they show the system working, not its average quality.
+Reads each split's answers.jsonl and writes src/repo_assist/examples.json. Only questions that
+both the agent and RAG-Fusion got fully right are used, so they show the modes working, not their average quality.
 The measured scores are in the README.
 """
 
@@ -19,6 +19,7 @@ from repo_assist.agent import _citations
 from repo_assist.grounding import Evidence
 
 PER_REPO = 5
+MODES = {"agent": "agent", "strong_rag": "rag_fusion"}  # evaluation name -> name in the app
 KEEP = ("question", "answer", "abstained", "quotes", "trace", "usage", "latency_s", "error")
 
 
@@ -41,28 +42,32 @@ def main() -> None:
     by_repo = defaultdict(list)
     for split in ("test2", "dev"):
         questions = {q["id"]: q for q in load_questions(split=split)}
+        correct = defaultdict(dict)
         for line in (results_dir(split) / "answers.jsonl").read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
             facts = (r.get("judgement") or {}).get("key_facts")
-            if (r["system"] != "agent" or r["error"] or r["abstained"] or not r["citations"]
-                    or not facts or not all(f["covered"] for f in facts)):
-                continue
-            repo = questions[r["id"]]["repo"]
-            by_repo[repo].append({"id": r["id"], "category": questions[r["id"]]["category"], "commit_sha": repos[repo]["commit_sha"],
-                                  "model": r["agent_model"].split(":")[-1], "refs": r["citations"],
-                                  **{k: r[k] for k in KEEP}})
+            if (r["system"] in MODES and not r["error"] and not r["abstained"] and r["citations"]
+                    and facts and all(f["covered"] for f in facts)):
+                correct[r["id"]][r["system"]] = r
+        for question_id, answers in correct.items():
+            if len(answers) == len(MODES):  # the same questions in both modes, so they can be compared
+                by_repo[questions[question_id]["repo"]].append((questions[question_id], answers))
     chosen = {}
-    for repo, answers in by_repo.items():
+    for repo, pairs in by_repo.items():
         first, rest, seen = [], [], set()
-        for a in answers:  # one of each kind of question before a second of any
-            (rest if a["category"] in seen else first).append(a)
-            seen.add(a["category"])
-        chosen[repo] = (first + rest)[:PER_REPO]
-        for a in chosen[repo]:
-            refs = a.pop("refs")
-            a["citations"] = [c for ref in refs for c in cite(repos[repo], ref)]
-            assert len(a["citations"]) == len(refs), a["id"]
-        print(repo, [a["id"] for a in chosen[repo]])
+        for pair in pairs:  # one of each kind of question before a second of any
+            (rest if pair[0]["category"] in seen else first).append(pair)
+            seen.add(pair[0]["category"])
+        chosen[repo] = []
+        for question, answers in (first + rest)[:PER_REPO]:
+            for system, mode in MODES.items():
+                r = answers[system]
+                citations = [c for ref in r["citations"] for c in cite(repos[repo], ref)]
+                assert len(citations) == len(r["citations"]), question["id"]
+                chosen[repo].append({"id": f"{question['id']}-{mode}", "mode": mode, "category": question["category"],
+                                     "commit_sha": repos[repo]["commit_sha"], "model": r["agent_model"].split(":")[-1],
+                                     **{k: r[k] for k in KEEP}, "citations": citations})
+        print(repo, [e["id"] for e in chosen[repo]])
     out = Path(__file__).parents[1] / "src" / "repo_assist" / "examples.json"
     out.write_text(json.dumps(chosen, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 

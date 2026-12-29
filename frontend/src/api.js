@@ -54,8 +54,28 @@ export const listRepos = () => request('/api/repos');
 
 export const checkFreshness = (repoId) => request(`/api/repos/${encodeURIComponent(repoId)}/freshness`);
 
-export const ingestRepo = (url, ref) =>
-  request('/api/repos', { method: 'POST', body: JSON.stringify({ url, ref: ref || null }) });
+const REMOVE_KEY = 'repo-assist-added';
+
+/** Secrets that let this browser remove the repositories it added to a public demo, by repository id. */
+export const removeTokens = () => JSON.parse(localStorage.getItem(REMOVE_KEY) ?? '{}');
+
+export async function ingestRepo(url, ref) {
+  const repo = await request('/api/repos', { method: 'POST', body: JSON.stringify({ url, ref: ref || null }) });
+  if (repo.remove_token) {
+    localStorage.setItem(REMOVE_KEY, JSON.stringify({ ...removeTokens(), [repo.id]: repo.remove_token }));
+  }
+  return repo;
+}
+
+export async function removeRepo(repoId) {
+  const { [repoId]: token, ...others } = removeTokens();
+  const res = await apiFetch(`/api/repos/${encodeURIComponent(repoId)}`, {
+    method: 'DELETE',
+    headers: token ? { 'X-Remove-Token': token } : {},
+  });
+  if (!res.ok && res.status !== 404) throw new Error((await res.json()).detail);
+  localStorage.setItem(REMOVE_KEY, JSON.stringify(others));
+}
 
 /**
  * Ask a question and receive server-sent events as they happen:
