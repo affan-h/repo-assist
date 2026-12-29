@@ -106,7 +106,7 @@ button[type='submit'] {
 button[type='submit']:disabled { opacity: 0.5; cursor: default; }
 
 /* Main */
-.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; position: sticky; top: 0; }
 .banner { padding: 8px 24px; border-bottom: 1px solid var(--border); }
 .empty { max-width: 640px; margin: 18vh auto 0; padding: 0 24px; }
 .empty h1 { font-size: 1.6rem; }
@@ -173,7 +173,7 @@ button[type='submit']:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 820px) {
   .layout { grid-template-columns: 1fr; }
   .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
-  .main { height: auto; min-height: 70vh; }
+  .main { height: auto; min-height: 70vh; position: static; }
   .main-header, .conversation, .composer { padding-left: 16px; padding-right: 16px; }
 }
 
@@ -195,3 +195,10 @@ button.secondary {
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-subtle); padding: 8px 14px; cursor: pointer;
 }
 button.secondary:disabled { opacity: 0.5; cursor: default; }
+
+.modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 10px 24px 0; border: none; border-top: 1px solid var(--border); }
+.modes + .composer { border-top: none; }
+.modes legend { float: left; width: 100%; padding: 0; }
+.mode { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; cursor: pointer; }
+.mode.selected { border-color: var(--accent); background: var(--accent-soft); }
+.mode-tag { margin-left: 8px; font-size: 0.7rem; font-weight: 600; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }

@@ -70,6 +70,12 @@ jobs:
             post -H "X-Model-Provider: $provider" -H 'X-Model-Key: not-a-real-key-000000' \
               -d '{"question": "what is this?"}' localhost:8000/api/repos/httpx/ask | grep -q "rejected the API key"
           done
+          post -f -d '{"url": "pallets/itsdangerous"}' localhost:8000/api/repos
+          for i in $(seq 60); do
+            curl -fs localhost:8000/api/repos/itsdangerous > added.json; grep -q '"status":"\(ready\|failed\)"' added.json && break; sleep 2
+          done
+          cat added.json; grep -q '"status":"ready"' added.json
+          post -f -d '{"question": "how is a signature checked?"}' localhost:8000/api/repos/itsdangerous/search | grep -q '"ref"'
           docker stats --no-stream demo
           docker exec demo sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events' || true
           test "$(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}}' demo)" = "false 0"

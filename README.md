@@ -1,5 +1,8 @@
 # repo-assist
 
+**[Try the live demo](https://repo-assist.onrender.com)**: saved answers and search need no login. It sleeps when idle, so the
+first visit can take a minute.
+
 **Agentic RAG over GitHub repositories.** Ask what a codebase does, where something lives, how it works,
 or *why* it was designed that way. Answers cite the lines, commits, issues, PRs, discussions or release notes
 they came from. Code checks that every citation points at something the model was actually shown, and that
@@ -45,7 +48,7 @@ default, or uses Qdrant if you point it at a server (docker-compose does).
 **Results** on 39 held-out questions about three repositories the project had never been run on, one run each, with
 the same model (Claude Sonnet 5.6) behind every system:
 
-| | Agent | RAG with query rewriting and long context | Single-shot RAG | No evidence |
+| | Agent | RAG-Fusion, long context | Single-shot RAG | No evidence |
 |---|---|---|---|---|
 | Correctness, all 39 | 76% | **89%** | 68% | 57% |
 | Correctness, 30 answerable | 89% | **96%** | 62% | 51% |
@@ -131,7 +134,7 @@ reason. A reason that can't be quoted from a source is an inference, and the mod
 
 - `baseline`: classic single-shot RAG. One hybrid retrieval with the question as the query, one LLM call. History
   results are excerpts, which often stop short of the sentence that answers the question.
-- `strong_rag`: a fairer opponent. The model writes the search queries, and the answer call gets whole chunks and
+- `strong_rag`: a fairer opponent, usually called **RAG-Fusion** and shown under that name in the app. The model writes the search queries, and the answer call gets whole chunks and
   long thread windows (up to 60,000 characters). It separates "the agent loop helps" from "more context helps".
 - `closed_book`: no evidence at all. It shows how much the model already remembers about a public repository.
 
@@ -144,8 +147,8 @@ The indexed repository is untrusted input, and so is everything people wrote in 
   can't make the browser send data elsewhere. The agent's tools are read-only and local to the indexed repository.
 - The server listens on localhost. To expose it, set `REPO_ASSIST_API_TOKEN`; every API call then needs it as a
   bearer token. There are no user accounts and no per-user rate limits.
-- `REPO_ASSIST_PUBLIC=1` is for a demo open to strangers. The server's own model is never used, repositories can't be
-  added, and visitors send their own provider key with each question. The key stays in their browser tab, is used for that
+- `REPO_ASSIST_PUBLIC=1` is for a demo open to strangers. The server's own model is never used, repositories
+  that visitors add are size-limited and visible to everyone, and visitors send their own provider key with each question. The key stays in their browser tab, is used for that
   request, and is never stored or logged. They still have to trust whoever runs the server.
 - Questions and the excerpts the agent reads are sent to Anthropic, or to the provider whose key you enter. Check your plan's data settings before indexing
   private code. With the CLI backend, Claude Code's own tools, settings and MCP servers are switched off, so indexed
@@ -342,8 +345,13 @@ docker compose exec app repo-assist ingest go-chi/chi
 
 `render.yaml` deploys a free demo on Render with four prebuilt repositories and no secrets. Without a key, visitors can
 open saved answers from the evaluation and search the evidence. With their own Claude, OpenAI or Gemini API key they
-can ask anything. The saved answers are ones the judge marked fully correct, so they don't show the average quality;
+can ask anything, answered by the agent or by RAG-Fusion. The saved answers are ones the judge marked fully correct, so they don't show the average quality;
 the results table does. All evaluation scores are for Claude: other providers are supported but not measured in this version.
+
+Visitors can also add a small public GitHub repository. It gets a light index: code, docs and the last 1,000 commits, with
+keyword search only, because embedding on the free instance's fraction of a CPU would take far too long. The evaluation
+scores don't apply to light indexes. Repositories are limited to 60 MB of history, 3,000 files and 80 MB of files, one is
+indexed at a time, the newest three are kept, and all are lost when the server restarts.
 
 `python evals/build_demo_bundle.py out.tar.gz` builds the index archive that `render.yaml` points to.
 
@@ -370,7 +378,7 @@ For frontend development, run `npm run dev` in `frontend/` (it proxies `/api` to
 | `POST` | `/api/repos` | `{"url": "owner/name", "ref": "optional"}`: index in the background (202) |
 | `GET` | `/api/repos/{id}` | Status, current stage, stats |
 | `GET` | `/api/repos/{id}/freshness` | Whether upstream has newer commits than the index |
-| `POST` | `/api/repos/{id}/ask` | `{"question": "..."}`: JSON answer with citations, quotes, trace and usage |
+| `POST` | `/api/repos/{id}/ask` | `{"question": "...", "mode": "agent"}` (or `"rag_fusion"`): JSON answer with citations, quotes, trace and usage |
 | `POST` | `/api/repos/{id}/ask/stream` | Same, as server-sent events: `tool_call`, `tool_result`, `answer`, `done` |
 | `POST` | `/api/repos/{id}/search` | `{"question": "..."}`: the matching evidence, without a language model |
 | `GET` | `/api/repos/{id}/examples` | Saved answers to sample questions |

@@ -61,11 +61,11 @@ export const ingestRepo = (url, ref) =>
  * Ask a question and receive server-sent events as they happen:
  * tool_call, tool_result, answer, error, done.
  */
-export async function askStream(repoId, question, onEvent, signal) {
+export async function askStream(repoId, question, mode, onEvent, signal) {
   const res = await apiFetch(`/api/repos/${encodeURIComponent(repoId)}/ask/stream`, {
     method: 'POST',
     headers: modelHeaders(),
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, mode }),
     signal,
   });
   if (!res.ok) {

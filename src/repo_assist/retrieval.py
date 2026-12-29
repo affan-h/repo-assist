@@ -82,6 +82,8 @@ def bm25_search(conn: sqlite3.Connection, repo_id: str, query: str, kinds: tuple
 
 def dense_search(conn: sqlite3.Connection, repo_id: str, query: str, kinds: tuple[str, ...],
                  embedder: Embedder | None = None, limit: int = CANDIDATES) -> list[tuple[int, float]]:
+    if conn.execute("SELECT 1 FROM chunks WHERE repo_id = ? AND embedding IS NOT NULL LIMIT 1", (repo_id,)).fetchone() is None:
+        return []  # a light index: keyword search only
     query_vector = (embedder or get_embedder()).embed_query(query)
     return vectors.get_index().search(conn, repo_id, np.asarray(query_vector, dtype=np.float32), kinds, limit)
 

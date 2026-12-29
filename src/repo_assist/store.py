@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS repos (
     stats       TEXT,                   -- JSON counts per chunk kind
     updated_at  TEXT NOT NULL,
     requested_ref TEXT,                 -- branch/tag/commit asked for (NULL = default branch)
-    indexed_at  TEXT                    -- when the current index was built
+    indexed_at  TEXT,                   -- when the current index was built
+    added_by_visitor TEXT               -- '1' on a public demo: a light index that may be evicted
 );
 
 -- One row per retrievable unit of evidence. `ref` is the citation id shown to
@@ -156,7 +157,7 @@ def init_db(db_path: Path | None = None) -> None:
         if columns and "parent" not in columns:  # databases created before passages existed
             conn.execute("ALTER TABLE chunks ADD COLUMN parent TEXT")
         repo_columns = {row["name"] for row in conn.execute("PRAGMA table_info(repos)")}
-        for column in ("requested_ref", "indexed_at"):
+        for column in ("requested_ref", "indexed_at", "added_by_visitor"):
             if repo_columns and column not in repo_columns:
                 conn.execute(f"ALTER TABLE repos ADD COLUMN {column} TEXT")
         conn.executescript(SCHEMA)
@@ -224,6 +225,11 @@ def update_repo(conn: sqlite3.Connection, repo_id: str, **fields) -> None:
 def get_repo(conn: sqlite3.Connection, repo_id: str) -> dict | None:
     row = conn.execute("SELECT * FROM repos WHERE id = ?", (repo_id,)).fetchone()
     return _repo_dict(row) if row else None
+
+
+def delete_repo(conn: sqlite3.Connection, repo_id: str) -> None:
+    clear_repo_index(conn, repo_id)
+    conn.execute("DELETE FROM repos WHERE id = ?", (repo_id,))
 
 
 def list_repos(conn: sqlite3.Connection) -> list[dict]:

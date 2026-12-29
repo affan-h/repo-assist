@@ -32,6 +32,12 @@ const SAMPLE_QUESTIONS = {
   ],
 };
 
+// Scores: 39 held-out questions with Claude Sonnet 5.6, see the README.
+const MODES = [
+  { id: 'agent', label: 'Agent', note: 'Investigates step by step with tools. 76% in our test.' },
+  { id: 'rag_fusion', label: 'RAG-Fusion', note: 'Several searches merged by rank, then one answer. 89% in our test.' },
+];
+
 export default function App() {
   const [repos, setRepos] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -42,6 +48,8 @@ export default function App() {
   const [config, setConfig] = useState(null);
   const [credentials, setCredentials] = useState(loadCredentials);
   const [examples, setExamples] = useState([]);
+  const [mode, setMode] = useState('agent');
+  const [openWhenReady, setOpenWhenReady] = useState(null);
   const bottomRef = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -69,6 +77,14 @@ export default function App() {
     const timer = setInterval(refresh, 3000);
     return () => clearInterval(timer);
   }, [indexing, refresh]);
+
+  // Open a repository someone just added, once it can be used.
+  useEffect(() => {
+    if (openWhenReady && repos.some((r) => r.id === openWhenReady && r.status === 'ready')) {
+      setSelectedId(openWhenReady);
+      setOpenWhenReady(null);
+    }
+  }, [repos, openWhenReady]);
 
   const repo = repos.find((r) => r.id === selectedId);
   const turns = turnsByRepo[selectedId] ?? [];
@@ -148,7 +164,7 @@ export default function App() {
     if (!q || !repo || busy) return;
     const repoId = repo.id;
     setQuestion('');
-    const turnId = addTurn(repoId, { question: q, status: 'running' });
+    const turnId = addTurn(repoId, { question: q, status: 'running', mode });
 
     const onEvent = (event) => {
       if (event.type === 'tool_call') {
@@ -166,7 +182,7 @@ export default function App() {
     };
 
     try {
-      await askStream(repoId, q, onEvent);
+      await askStream(repoId, q, mode, onEvent);
     } catch (err) {
       updateTurn(repoId, turnId, (t) => ({ ...t, status: 'error', error: err.message }));
     }
@@ -174,6 +190,7 @@ export default function App() {
 
   async function handleIngest(url, ref) {
     const created = await ingestRepo(url, ref);
+    setOpenWhenReady(created.id);
     await refresh();
     return created;
   }
@@ -264,6 +281,22 @@ export default function App() {
               ))}
               <div ref={bottomRef} />
             </section>
+
+            {config && (
+              <fieldset className="modes">
+                <legend className="muted small">
+                  How to answer{canAsk ? '' : ' (needs your AI key; without one you get search results)'}
+                </legend>
+                {MODES.map((m) => (
+                  <label key={m.id} className={`mode ${mode === m.id ? 'selected' : ''}`}>
+                    <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} />
+                    <span>
+                      <strong>{m.label}</strong> <span className="muted small">{m.note}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
 
             <form
               className="composer"
