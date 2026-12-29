@@ -16,8 +16,8 @@ server sleeps when idle, so the first visit can take a minute.
 
 ## Highlights
 
-- **89% correct on 39 held-out questions** with RAG-Fusion, against 68% for standard RAG, on three repositories the
-  project had never been run on.
+- **RAG-Fusion vs agent, tested head to head.** RAG-Fusion scored 89% and the tool-using agent 76% on 39 held-out
+  questions, with fewer model calls and faster answers. Both are in the app to compare.
 - **Citations are enforced in code, not just requested in a prompt.** An answer that cites something the model was never
   shown, or misquotes a maintainer, is sent back.
 - **Answers "why" questions from project history.** It can follow a line of code to the commits that changed it, then to
