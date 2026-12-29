@@ -11,7 +11,7 @@ question after seeing which system it hurts would bias the result.
 Answers that don't decline are graded by the judge (judge.py). Raw records go to
 evals/results/<split>/answers.jsonl and the report (report.py) is rebuilt at the end.
 Every LLM call goes through a record/replay cache, so an interrupted run (e.g. at the
-free tier's daily quota) resumes where it stopped without paying again.
+plan's usage limit) resumes where it stopped without paying again.
 """
 
 import argparse
@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pydantic_ai.exceptions import ModelConnectionError, ModelHTTPError, ModelTimeoutError  # noqa: E402
 
+from repo_assist.claude_cli import ClaudeCliError, ClaudeCliLimit, resolve  # noqa: E402
 from evals.common import load_questions, results_dir, splits, unreviewed  # noqa: E402
 from evals.judge import judge  # noqa: E402
 from evals.llm_cache import CachedModel  # noqa: E402
@@ -47,8 +48,10 @@ async def with_retry(make_call):
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             return await make_call()
-        except (ModelConnectionError, ModelTimeoutError) as exc:
-            if attempt == MAX_ATTEMPTS:
+        except ClaudeCliLimit as exc:
+            raise QuotaExhausted(str(exc)) from exc
+        except (ModelConnectionError, ModelTimeoutError, ClaudeCliError) as exc:
+            if attempt == (3 if isinstance(exc, ClaudeCliError) else MAX_ATTEMPTS):
                 raise
             print(f"    [{type(exc).__name__}] retrying in {10 * attempt}s", flush=True)
             await asyncio.sleep(10 * attempt)
@@ -117,14 +120,14 @@ async def run_split(split: str, questions: list[dict], systems: tuple[str, ...],
     print(f"{len(todo)} answers to produce ({split} split)", flush=True)
     calls = replays = 0
     for i, (run, question, system) in enumerate(todo, start=1):
-        models = {"agent": CachedModel(settings.agent_model, cache, run),
-                  "judge": CachedModel(settings.judge_model, cache, run)}
+        models = {"agent": CachedModel(resolve(settings.agent_model), cache, run),
+                  "judge": CachedModel(resolve(settings.judge_model), cache, run)}
         started = time.monotonic()
         label = f"[{i}/{len(todo)}] run {run} {question['id']:<6} {system:<11}"
         try:
             record = await answer_and_grade(question, system, models, run)
         except QuotaExhausted as exc:
-            print(f"Daily quota exhausted; stopping. Run again later to resume.\n{exc}")
+            print(f"Usage limit reached; stopping. Run again later to resume.\n{exc}")
             break
         except Exception as exc:  # e.g. a provider outage: skipped now, retried on the next run
             print(f"{label} FAILED {type(exc).__name__}: {exc}"[:300], flush=True)

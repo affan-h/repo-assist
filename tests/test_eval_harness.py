@@ -206,3 +206,29 @@ def test_a_result_file_never_mixes_models(eval_dirs):
     _write([_record("agent", 2, agent_model="google:other-model")])
     with pytest.raises(SystemExit, match="Mixing models"):
         asyncio.run(run_eval.run_split("test9", [ANSWERABLE], ("agent",), 1))
+
+
+def test_claude_cli_judge_returns_structured_verdicts_and_reports_failures(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    from repo_assist import claude_cli
+    from evals.judge import judge
+
+    seen = {}
+
+    async def fake_run(command, prompt):
+        seen.update(command=command, prompt=prompt)
+        return {"structured_output": {"key_facts": [{"fact": "f", "covered": True}], "claims": [],
+                                      "contradicts_reference": False, "notes": "ok"}}
+
+    monkeypatch.setattr(claude_cli, "_run", fake_run)
+    question = {"question": "Q?", "reference_answer": "R", "key_facts": ["f"]}
+    verdict = asyncio.run(judge(question, "A", [], model=claude_cli.resolve("claude-cli:some-model")))
+    assert verdict.key_facts[0].covered
+    assert "SYSTEM ANSWER:\nA" in seen["prompt"]
+    assert seen["command"][seen["command"].index("--tools") + 1] == ""  # the judge can't look anything up
+    assert claude_cli.resolve("google:x") == "google:x"
+    with pytest.raises(claude_cli.ClaudeCliError, match="limit reached"):
+        claude_cli.parse_reply('{"is_error": true, "result": "limit reached"}')

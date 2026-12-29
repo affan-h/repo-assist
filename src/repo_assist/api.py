@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import AgentRunError, ModelHTTPError, UserError
 
 from repo_assist import agent, ingest, store
+from repo_assist.claude_cli import ClaudeCliError, ClaudeCliLimit
 from repo_assist.config import get_settings
 from repo_assist.ingest.git import parse_repo_url, upstream_sha
 from repo_assist.retry import is_daily_quota
@@ -82,10 +83,14 @@ def describe_failure(exc: Exception) -> tuple[int, str]:
         if exc.status_code == 429:
             return 503, "The model provider is rate-limiting requests. Try again in a minute."
         if exc.status_code in (401, 403):
-            return 502, "The model provider rejected the API key. Check GEMINI_API_KEY."
+            return 502, "The model provider rejected the API key. Check ANTHROPIC_API_KEY."
         return 502, f"The model provider returned an error (HTTP {exc.status_code})."
+    if isinstance(exc, ClaudeCliLimit):
+        return 503, "Your Claude plan's usage limit is reached. Try again after it resets, or use an API key."
+    if isinstance(exc, ClaudeCliError):
+        return 502, "The Claude CLI couldn't answer. Check that `claude` is installed and signed in, or set ANTHROPIC_API_KEY."
     if isinstance(exc, UserError):
-        return 500, "The model isn't configured. Check GEMINI_API_KEY and REPO_ASSIST_AGENT_MODEL."
+        return 500, "The model isn't configured. Check ANTHROPIC_API_KEY and REPO_ASSIST_AGENT_MODEL."
     if isinstance(exc, AgentRunError):
         return 502, "The model provider could not be reached or gave an unusable response."
     return 500, "Something went wrong while answering. The server log has the details."

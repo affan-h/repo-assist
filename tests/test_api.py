@@ -67,7 +67,7 @@ def test_stream_reports_errors(ingested_repo, client, monkeypatch):
 @pytest.mark.parametrize("status, body, expected_status, expected_text", [
     (429, "quotaId: GenerateRequestsPerDayPerProject", 503, "daily quota"),
     (429, "slow down", 503, "rate-limiting"),
-    (403, "bad key", 502, "GEMINI_API_KEY"),
+    (403, "bad key", 502, "ANTHROPIC_API_KEY"),
 ])
 def test_ask_explains_provider_failures(ingested_repo, client, monkeypatch, status, body, expected_status, expected_text):
     from pydantic_ai.exceptions import ModelHTTPError

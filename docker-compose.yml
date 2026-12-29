@@ -1,5 +1,5 @@
 # FastAPI serves the API and the built React UI on :8000; Qdrant holds the vector index.
-# Requires GEMINI_API_KEY (answers) and, for issue/PR/discussion history,
+# Requires ANTHROPIC_API_KEY (answers) and, for issue/PR/discussion history,
 # GITHUB_TOKEN in a .env file next to this one (see .env.example).
 services:
   app:

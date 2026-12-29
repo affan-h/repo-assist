@@ -1,7 +1,7 @@
 """Retry model requests that the provider rate-limits or fails transiently.
 
-The Gemini free tier allows 15 requests a minute, and one agent answer can need more
-than that (tool steps plus grounding retries). A rate-limited request is retried after
+One agent answer needs several requests (tool steps plus grounding retries), which can pass a
+provider's per-minute limit. A rate-limited request is retried after
 the delay the server asks for. A daily-quota error is not retried: waiting won't help.
 """
 

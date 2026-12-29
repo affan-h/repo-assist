@@ -26,6 +26,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
 from repo_assist import retrieval, store
+from repo_assist.claude_cli import resolve
 from repo_assist.config import get_settings
 from repo_assist.grounding import Answer, Evidence, number_inline_refs, resolve_citation, validate_answer
 from repo_assist.retry import RetryingModel
@@ -316,7 +317,7 @@ async def answer(repo_id: str, question: str, mode: Mode = "agent", model: "str 
     emit = on_event or (lambda event: None)
     started = time.monotonic()
 
-    model = RetryingModel(model or get_settings().agent_model)  # free tier: 15 requests/minute
+    model = RetryingModel(resolve(model or get_settings().agent_model))
     output, error, run, usage, prompt = None, None, None, None, question
     try:
         if mode == "baseline":

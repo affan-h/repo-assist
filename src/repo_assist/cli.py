@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("ask", help="Ask a question about an ingested repository")
     p.add_argument("repo", help="Repository id, e.g. httpx")
     p.add_argument("question")
-    p.add_argument("--model", help="pydantic-ai model string, e.g. google:gemini-3.5-flash")
+    p.add_argument("--model", help="pydantic-ai model string, e.g. anthropic:claude-sonnet-5-6 or claude-cli:claude-sonnet-5-6")
     p.set_defaults(func=_ask)
 
     p = sub.add_parser("repos", help="List ingested repositories")

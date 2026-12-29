@@ -15,6 +15,7 @@ class Settings:
     data_dir: Path
     agent_model: str
     judge_model: str
+    audit_model: str
     embedding_model: str
     github_token: str | None
     max_threads: int
@@ -32,15 +33,24 @@ class Settings:
         return self.data_dir / "repos"
 
 
+# Who does what. The judge and its auditor differ from the model that answers, so none grades itself.
+ANSWER_MODEL, JUDGE_MODEL, AUDIT_MODEL = "claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"
+
+
+def _claude(name: str) -> str:
+    """The Claude API if there is a key, else the signed-in Claude Code CLI on this machine."""
+    return f"anthropic:{name}" if os.environ.get("ANTHROPIC_API_KEY") else f"claude-cli:{name}"
+
+
 @lru_cache
 def get_settings() -> Settings:
     data_dir = Path(os.environ.get("REPO_ASSIST_DATA_DIR", "data")).resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     return Settings(
         data_dir=data_dir,
-        agent_model=os.environ.get("REPO_ASSIST_AGENT_MODEL", "google:gemini-3.5-flash-lite"),
-        # Free-tier friendly default; set a stronger or different-family model to reduce judge bias.
-        judge_model=os.environ.get("REPO_ASSIST_JUDGE_MODEL", "google:gemini-3.5-flash-lite"),
+        agent_model=os.environ.get("REPO_ASSIST_AGENT_MODEL", _claude(ANSWER_MODEL)),
+        judge_model=os.environ.get("REPO_ASSIST_JUDGE_MODEL", _claude(JUDGE_MODEL)),
+        audit_model=os.environ.get("REPO_ASSIST_AUDIT_MODEL", _claude(AUDIT_MODEL)),
         embedding_model=os.environ.get("REPO_ASSIST_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
         github_token=os.environ.get("GITHUB_TOKEN") or None,
         # Upper bounds on history ingestion. Threads: applied to releases, issues, PRs and discussions separately.
