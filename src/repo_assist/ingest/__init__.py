@@ -1,7 +1,8 @@
 """Ingestion pipeline: clone -> parse code & docs -> collect history -> embed -> index.
 
-Everything is written in a single transaction at the end, so a repo being
-re-ingested stays queryable on its previous index until the new one is ready.
+Everything is written in a single transaction at the end, and each commit has its own
+working tree, so a repo being re-ingested stays queryable on its previous index, files
+and commit until the new ones are ready, and keeps them if the ingest fails.
 """
 
 import logging
@@ -30,13 +31,13 @@ def resolve_repo_id(owner: str, name: str) -> str:
     return repo_id
 
 
-def register_repo(url: str) -> str:
+def register_repo(url: str, ref: str | None = None) -> str:
     """Create (or reset) the repos row in 'queued' state and return its id."""
     store.init_db()
     owner, name = git.parse_repo_url(url)
     repo_id = resolve_repo_id(owner, name)
     with store.session() as conn:
-        store.upsert_repo(conn, repo_id, owner, name, f"https://github.com/{owner}/{name}")
+        store.upsert_repo(conn, repo_id, owner, name, f"https://github.com/{owner}/{name}", ref)
     return repo_id
 
 
@@ -54,22 +55,26 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
         conn.commit()
 
     vector_index, prepared = vectors.get_index(), None
+    clone_dir, previous_sha, committed = settings.repos_dir / repo_id, None, False
     try:
         repo = store.get_repo(conn, repo_id)
         if repo is None:
             raise ValueError(f"Unknown repo {repo_id!r}; call register_repo first")
         owner, name = repo["owner"], repo["name"]
+        previous_sha = repo["commit_sha"]
 
         stage(f"Cloning {owner}/{name}")
-        checkout = git.clone(owner, name, settings.repos_dir / repo_id, ref)
-        store.update_repo(conn, repo_id, commit_sha=checkout.sha, commit_date=checkout.date)
+        checkout = git.clone(owner, name, clone_dir, ref)
 
         stage("Parsing source code and docs")
         chunks, symbols, calls = [], [], []
+        warnings: list[str] = []
+        too_large = []
         for path in git.tracked_files(checkout.path):
             file_path = checkout.path / path
             if code.is_indexable_source(path):
                 if file_path.stat().st_size > code.MAX_FILE_BYTES:
+                    too_large.append(path)
                     continue
                 parsed = code.parse_file(path, file_path.read_bytes())
                 chunks += parsed.chunks
@@ -78,7 +83,9 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
             elif docs.is_indexable_doc(path):
                 chunks += docs.chunk_document(path, file_path.read_text(encoding="utf-8", errors="replace"))
 
-        warnings: list[str] = []
+        if too_large:
+            warnings.append(f"{len(too_large)} source files over {code.MAX_FILE_BYTES // 1000} kB are not in the search "
+                            f"index (still readable by the agent): {', '.join(too_large[:5])}")
         if include_history:
             stage("Reading commit history")
             chunks += git.commit_chunks(checkout.path, settings.max_commits)
@@ -87,7 +94,8 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
                 cutoff = datetime.fromisoformat(checkout.date).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 try:
                     chunks += github.fetch_thread_chunks(owner, name, settings.github_token, cutoff,
-                                                         settings.max_threads, progress=stage)
+                                                         settings.max_threads, progress=stage,
+                                                         warnings=warnings)
                 except (httpx.HTTPError, RuntimeError) as exc:  # history is optional; keep code+docs+commits
                     warnings.append(f"GitHub history skipped: {exc}")
                     log.warning("[%s] %s", repo_id, warnings[-1])
@@ -126,14 +134,20 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
             store.insert_chunks(conn, repo_id, chunks, chunk_vectors)
             store.insert_symbols(conn, repo_id, symbols, calls)
             prepared = vector_index.prepare(conn, repo_id)
-            store.update_repo(conn, repo_id, status="ready", stage="Ready", error=None, stats=stats)
+            store.update_repo(conn, repo_id, status="ready", stage="Ready", error=None, stats=stats,
+                              commit_sha=checkout.sha, commit_date=checkout.date, indexed_at=store.now_iso())
+        committed = True
         vector_index.activate(repo_id, prepared)
         prepared = None
+        # Keep the previous commit's files for answers that are still being written.
+        git.remove_checkouts(clone_dir, keep={checkout.sha, previous_sha or checkout.sha})
         log.info("[%s] ready: %s", repo_id, stats)
         return stats
     except Exception as exc:
         conn.rollback()
         vector_index.discard(prepared)
+        if not committed:
+            git.remove_checkouts(clone_dir, keep={previous_sha} if previous_sha else set())
         store.update_repo(conn, repo_id, status="failed", stage="Failed", error=f"{type(exc).__name__}: {exc}")
         conn.commit()
         raise

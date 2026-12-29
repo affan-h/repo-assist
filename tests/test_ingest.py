@@ -135,3 +135,17 @@ def test_github_failure_degrades_to_code_and_commits(data_dir, fixture_repo, mon
     stats = ingest.ingest(repo_id, embedder=HashEmbedder())
     assert stats["commit"] == 1 and stats["code"] > 0
     assert "GitHub history skipped" in stats["warnings"][0]
+
+
+@pytest.mark.parametrize("path, indexable", [
+    ("README.rdoc", True), ("docs/guide.adoc", True), ("CHANGELOG", True), ("NEWS.txt", True),
+    ("doc/release_notes/3.0.0.txt", True), ("data/words.txt", False), ("Rakefile", False), ("LICENSE", False),
+])
+def test_which_docs_are_indexed(path, indexable):
+    assert docs.is_indexable_doc(path) is indexable
+
+
+def test_rdoc_headings():
+    body = "A sentence that is long enough to be kept as its own section of the guide. " * 2
+    chunks = docs.chunk_document("README.rdoc", f"= Tool\n\n{body}\n\n== Security\n\n{body}\n")
+    assert [c.title for c in chunks] == ["Tool", "Tool > Security"]

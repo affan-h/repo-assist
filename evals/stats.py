@@ -31,6 +31,38 @@ def paired_bootstrap_diff(a: list[float], b: list[float], alpha: float = 0.05) -
     return float(diffs.mean()), low, high
 
 
+def sign_flip_test(a: list[float], b: list[float], n: int = 20_000) -> float:
+    """Two-sided p-value for the mean paired difference, on the same scores as the interval.
+
+    If the systems were equivalent, each question's difference could as well have had the
+    opposite sign. Unlike McNemar's test this keeps partial credit, so it answers the same
+    question as `paired_bootstrap_diff`.
+    """
+    diffs = np.asarray(a, dtype=float) - np.asarray(b, dtype=float)
+    diffs = diffs[diffs != 0]
+    if len(diffs) == 0:
+        return 1.0
+    signs = np.random.default_rng(SEED).choice([-1.0, 1.0], size=(n, len(diffs)))
+    extreme = np.abs((signs * diffs).sum(axis=1)) >= abs(diffs.sum()) - 1e-9
+    return float((extreme.sum() + 1) / (n + 1))
+
+
+def cluster_bootstrap_diff(a: list[float], b: list[float], clusters: list[str],
+                           alpha: float = 0.05) -> tuple[float, float]:
+    """Interval for the mean difference when questions sharing a source aren't independent.
+
+    Whole clusters are resampled, so seven questions about one document count as one draw.
+    """
+    groups: dict[str, list[float]] = {}
+    for x, y, cluster in zip(a, b, clusters, strict=True):
+        groups.setdefault(cluster, []).append(x - y)
+    sums = np.array([sum(g) for g in groups.values()])
+    sizes = np.array([len(g) for g in groups.values()])
+    picks = np.random.default_rng(SEED).integers(0, len(sums), size=(N_BOOTSTRAP, len(sums)))
+    means = sums[picks].sum(axis=1) / sizes[picks].sum(axis=1)
+    return float(np.quantile(means, alpha / 2)), float(np.quantile(means, 1 - alpha / 2))
+
+
 def mcnemar_exact(a_correct: list[bool], b_correct: list[bool]) -> dict:
     """Exact McNemar test on paired binary outcomes.
 

@@ -15,10 +15,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 
 WORKDIR /app
 # Dependencies first, in their own layer, so code changes don't re-download them.
-COPY pyproject.toml ./
+COPY pyproject.toml constraints.txt ./
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" \
         > /tmp/requirements.txt \
-    && pip install --no-cache-dir --default-timeout=120 --retries 10 -r /tmp/requirements.txt
+    && pip install --no-cache-dir --default-timeout=120 --retries 10 -r /tmp/requirements.txt -c constraints.txt
 COPY README.md LICENSE ./
 COPY src ./src
 RUN pip install --no-cache-dir --no-deps .
@@ -34,6 +34,15 @@ USER app
 # needs no downloads (other languages' grammars are fetched on first use).
 RUN python -c "from repo_assist.embeddings import get_embedder; get_embedder()" \
     && python -c "import tree_sitter_language_pack as p; from repo_assist.ingest.code import SYMBOL_LANGUAGES as L; p.download(L)"
+
+# Public demo only: bake in a ready-made index (evals/build_demo_bundle.py). See render.yaml.
+ARG DEMO_BUNDLE_URL=""
+ARG DEMO_BUNDLE_SHA256=""
+RUN if [ -n "$DEMO_BUNDLE_URL" ]; then \
+        python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/demo.tar.gz')" "$DEMO_BUNDLE_URL" \
+        && echo "$DEMO_BUNDLE_SHA256  /tmp/demo.tar.gz" | sha256sum -c - \
+        && tar -xzf /tmp/demo.tar.gz -C /home/app && rm /tmp/demo.tar.gz; \
+    fi
 
 VOLUME /data
 EXPOSE 8000

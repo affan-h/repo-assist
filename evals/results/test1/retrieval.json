@@ -1,26 +1,27 @@
 {
+  "vector_backend": "exact",
   "summary": {
     "all": {
       "bm25": {
         "questions": 35,
         "recall@1": 0.5428571428571428,
-        "recall@5": 0.9142857142857143,
+        "recall@5": 0.8571428571428571,
         "recall@10": 0.9428571428571428,
-        "mrr@10": 0.6821768707482994
+        "mrr@10": 0.6850340136054421
       },
       "dense": {
         "questions": 35,
-        "recall@1": 0.37142857142857144,
+        "recall@1": 0.4,
         "recall@5": 0.6571428571428571,
         "recall@10": 0.7714285714285715,
-        "mrr@10": 0.5096825396825396
+        "mrr@10": 0.523968253968254
       },
       "hybrid": {
         "questions": 35,
-        "recall@1": 0.42857142857142855,
-        "recall@5": 0.8,
-        "recall@10": 0.9142857142857143,
-        "mrr@10": 0.5843990929705215
+        "recall@1": 0.5142857142857142,
+        "recall@5": 0.8285714285714286,
+        "recall@10": 0.8571428571428571,
+        "mrr@10": 0.6428571428571429
       }
     },
     "code_and_docs": {
@@ -29,7 +30,7 @@
         "recall@1": 0.5294117647058824,
         "recall@5": 0.8823529411764706,
         "recall@10": 0.9411764705882353,
-        "mrr@10": 0.6652661064425771
+        "mrr@10": 0.6799719887955182
       },
       "dense": {
         "questions": 17,
@@ -40,33 +41,33 @@
       },
       "hybrid": {
         "questions": 17,
-        "recall@1": 0.5294117647058824,
+        "recall@1": 0.6470588235294118,
         "recall@5": 0.9411764705882353,
         "recall@10": 1.0,
-        "mrr@10": 0.6911764705882353
+        "mrr@10": 0.75
       }
     },
     "history": {
       "bm25": {
         "questions": 18,
         "recall@1": 0.5555555555555556,
-        "recall@5": 0.9444444444444444,
+        "recall@5": 0.8333333333333334,
         "recall@10": 0.9444444444444444,
-        "mrr@10": 0.6981481481481482
+        "mrr@10": 0.6898148148148148
       },
       "dense": {
         "questions": 18,
-        "recall@1": 0.3888888888888889,
+        "recall@1": 0.4444444444444444,
         "recall@5": 0.5555555555555556,
         "recall@10": 0.6111111111111112,
-        "mrr@10": 0.46481481481481485
+        "mrr@10": 0.49259259259259264
       },
       "hybrid": {
         "questions": 18,
-        "recall@1": 0.3333333333333333,
-        "recall@5": 0.6666666666666666,
-        "recall@10": 0.8333333333333334,
-        "mrr@10": 0.4835537918871252
+        "recall@1": 0.3888888888888889,
+        "recall@5": 0.7222222222222222,
+        "recall@10": 0.7222222222222222,
+        "mrr@10": 0.5416666666666666
       }
     }
   },
@@ -87,25 +88,25 @@
       "history": true,
       "bm25": 1,
       "dense": null,
-      "hybrid": 11
+      "hybrid": null
     },
     {
       "id": "gY3",
       "repo": "got",
       "category": "why",
       "history": true,
-      "bm25": 5,
+      "bm25": 6,
       "dense": null,
-      "hybrid": 13
+      "hybrid": null
     },
     {
       "id": "gY4",
       "repo": "got",
       "category": "why",
       "history": true,
-      "bm25": 5,
+      "bm25": 6,
       "dense": null,
-      "hybrid": 4
+      "hybrid": 2
     },
     {
       "id": "gY5",
@@ -114,7 +115,7 @@
       "history": true,
       "bm25": 1,
       "dense": 5,
-      "hybrid": 9
+      "hybrid": 2
     },
     {
       "id": "gY6",
@@ -123,7 +124,7 @@
       "history": true,
       "bm25": 1,
       "dense": null,
-      "hybrid": 6
+      "hybrid": null
     },
     {
       "id": "gY7",
@@ -132,16 +133,16 @@
       "history": true,
       "bm25": 1,
       "dense": 6,
-      "hybrid": 7
+      "hybrid": 1
     },
     {
       "id": "gY8",
       "repo": "got",
       "category": "why",
       "history": true,
-      "bm25": 3,
+      "bm25": 4,
       "dense": 1,
-      "hybrid": 3
+      "hybrid": 2
     },
     {
       "id": "gY9",
@@ -240,7 +241,7 @@
       "history": true,
       "bm25": 2,
       "dense": null,
-      "hybrid": 2
+      "hybrid": 4
     },
     {
       "id": "cY2",
@@ -257,7 +258,7 @@
       "category": "why",
       "history": true,
       "bm25": 2,
-      "dense": 2,
+      "dense": 1,
       "hybrid": 2
     },
     {
@@ -285,7 +286,7 @@
       "history": true,
       "bm25": 1,
       "dense": null,
-      "hybrid": 5
+      "hybrid": 17
     },
     {
       "id": "cY7",
@@ -301,9 +302,9 @@
       "repo": "chi",
       "category": "what",
       "history": false,
-      "bm25": 4,
+      "bm25": 1,
       "dense": 2,
-      "hybrid": 2
+      "hybrid": 1
     },
     {
       "id": "cC2",
@@ -328,7 +329,7 @@
       "repo": "chi",
       "category": "how",
       "history": false,
-      "bm25": 1,
+      "bm25": 2,
       "dense": 9,
       "hybrid": 3
     },
@@ -339,7 +340,7 @@
       "history": false,
       "bm25": 3,
       "dense": 3,
-      "hybrid": 2
+      "hybrid": 1
     },
     {
       "id": "cC6",

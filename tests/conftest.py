@@ -108,9 +108,9 @@ def data_dir(tmp_path, monkeypatch, backend):
     get_settings.cache_clear()
 
 
-@pytest.fixture
-def fixture_repo(tmp_path) -> Path:
-    root = tmp_path / "fixture-repo"
+@pytest.fixture(scope="session")
+def fixture_repo_template(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("template") / "fixture-repo"
     for rel, content in FIXTURE_FILES.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(content)
@@ -124,7 +124,15 @@ def fixture_repo(tmp_path) -> Path:
 
 
 @pytest.fixture
-def ingested_repo(data_dir, fixture_repo, monkeypatch):
+def fixture_repo(tmp_path, fixture_repo_template) -> Path:
+    return Path(shutil.copytree(fixture_repo_template, tmp_path / "fixture-repo"))
+
+
+_ingested: dict[str, Path] = {}  # the finished data directory, built once and copied per test
+
+
+@pytest.fixture
+def ingested_repo(data_dir, fixture_repo, monkeypatch, backend, tmp_path_factory):
     """The fixture repo registered as `acme/widget` and fully ingested (no network)."""
     from repo_assist import ingest
 
@@ -136,6 +144,11 @@ def ingested_repo(data_dir, fixture_repo, monkeypatch):
         return git.Checkout(path=dest, sha=sha, date="2026-01-01T00:00:00+00:00")
 
     monkeypatch.setattr(git, "clone", fake_clone)
+    if backend == "exact" and "exact" in _ingested:
+        shutil.copytree(_ingested["exact"], data_dir, dirs_exist_ok=True)
+        return "widget"
     repo_id = ingest.register_repo("https://github.com/acme/widget")
     ingest.ingest(repo_id, embedder=HashEmbedder())
+    if backend == "exact":
+        _ingested["exact"] = Path(shutil.copytree(data_dir, tmp_path_factory.mktemp("ingested") / "data"))
     return repo_id

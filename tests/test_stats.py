@@ -31,3 +31,20 @@ def test_cohens_kappa():
     assert cohens_kappa([True, False, True, False], [True, False, True, False]) == 1.0
     # agreement no better than chance
     assert cohens_kappa([True, True, False, False], [True, False, True, False]) == pytest.approx(0.0)
+
+
+def test_sign_flip_uses_partial_credit():
+    from evals.stats import sign_flip_test
+    assert sign_flip_test([1, 1, 1], [1, 1, 1]) == 1.0
+    assert sign_flip_test([1.0] * 12, [0.5] * 12) < 0.01      # McNemar would call these all "solved": no difference
+    assert sign_flip_test([1, 0, 1, 0], [0, 1, 0, 1]) > 0.5
+
+
+def test_related_questions_widen_the_interval():
+    from evals.stats import cluster_bootstrap_diff, paired_bootstrap_diff
+    a, b = [1] * 6 + [0, 1, 0, 1], [0] * 6 + [1, 0, 1, 0]
+    _, low, high = paired_bootstrap_diff(a, b)
+    clustered = cluster_bootstrap_diff(a, b, ["notes"] * 6 + ["w", "x", "y", "z"])
+    independent = cluster_bootstrap_diff(a, b, [str(i) for i in range(10)])
+    assert clustered[1] - clustered[0] > high - low
+    assert abs(independent[0] - low) < 0.15

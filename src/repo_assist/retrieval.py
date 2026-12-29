@@ -17,11 +17,13 @@ import numpy as np
 from repo_assist import store, vectors
 from repo_assist.config import get_settings
 from repo_assist.embeddings import Embedder, get_embedder
+from repo_assist.ingest import git
 
 CODE_KINDS = ("code", "doc")
 HISTORY_KINDS = ("commit", "issue", "pr", "discussion", "release")
 RRF_K = 60            # standard reciprocal-rank-fusion constant
 CANDIDATES = 50       # per-retriever candidates fed into fusion
+HISTORY_CANDIDATES = 200  # keyword hits are passages; many can belong to one thread
 
 SearchMode = Literal["hybrid", "bm25", "dense"]
 
@@ -133,45 +135,67 @@ def search_history(repo_id: str, query: str, k: int = 8, mode: SearchMode = "hyb
                    embedder: Embedder | None = None, conn: sqlite3.Connection | None = None) -> list[Hit]:
     """Search threads, commits and releases, matching keywords at passage (comment) level.
 
+    Keyword search ranks passages and vector search ranks whole threads, so each ranking is
+    first reduced to threads (a thread ranks where its best passage does) and the two are then
+    fused. Fusing raw chunk ids would never credit a thread for being found both ways.
+
     Returns one hit per thread, best first. When a passage matched, the hit's text is
     that passage and `passage_offset` says where it sits in the thread.
     """
     own_conn = conn is None
     conn = conn or store.connect()
+    kinds = (*HISTORY_KINDS, "passage")
     try:
-        candidates = search(repo_id, query, (*HISTORY_KINDS, "passage"), k=k * 4, mode=mode,
-                            embedder=embedder, conn=conn)
-        # A thread can rank via its whole text (dense) or via one comment (keywords); either way,
-        # show the best-matching comment if one matched, since that is where the answer is.
+        rankings = []
+        if mode != "dense":
+            rankings.append([i for i, _ in bm25_search(conn, repo_id, query, kinds, HISTORY_CANDIDATES)])
+        if mode != "bm25":
+            rankings.append([i for i, _ in dense_search(conn, repo_id, query, kinds, embedder)])
+        found = {h.id: h for h in _load_hits(conn, [(i, 0.0) for i in {i for r in rankings for i in r}])}
+
         best_passage: dict[str, Hit] = {}
-        for hit in candidates:
-            if hit.kind == "passage":
-                best_passage.setdefault(hit.parent, hit)
-        results: dict[str, Hit] = {}
-        for hit in candidates:
-            parent_ref = hit.parent or hit.ref
-            if parent_ref in results:
+        threads: list[list[str]] = []
+        for ranking in rankings:
+            refs: dict[str, None] = {}
+            for hit in (found[i] for i in ranking if i in found):
+                ref = hit.parent or hit.ref
+                refs.setdefault(ref)
+                if hit.kind == "passage":
+                    best_passage.setdefault(ref, hit)
+            threads.append(list(refs))
+
+        results = []
+        for ref, score in reciprocal_rank_fusion(threads)[:k]:
+            thread = _chunk_by_ref(conn, repo_id, ref)
+            if thread is None:
                 continue
-            passage = best_passage.get(parent_ref)
-            if passage is not None:
-                if hit.kind == "passage":  # thread itself didn't rank: look up its metadata
-                    row = conn.execute("SELECT kind, title, created_at FROM chunks WHERE repo_id = ? AND ref = ?",
-                                       (repo_id, parent_ref)).fetchone()
-                    if row is None:
-                        continue
-                    kind, title, created_at = row["kind"], row["title"], row["created_at"]
-                else:
-                    kind, title, created_at = hit.kind, hit.title, hit.created_at
-                hit = Hit(id=hit.id, ref=parent_ref, kind=kind, path=None, start_line=None, end_line=None, symbol=None,
-                          title=title, text=passage.text, created_at=created_at, score=hit.score,
-                          passage_offset=int(passage.ref.rsplit("@", 1)[1]))
-            results[parent_ref] = hit
-            if len(results) == k:
-                break
-        return list(results.values())
+            thread.score = score
+            passage = best_passage.get(ref)
+            if passage is not None:  # show the comment that matched, not the start of the thread
+                thread.text, thread.passage_offset = passage.text, int(passage.ref.rsplit("@", 1)[1])
+            results.append(thread)
+        return results
     finally:
         if own_conn:
             conn.close()
+
+
+def _chunk_by_ref(conn: sqlite3.Connection, repo_id: str, ref: str) -> Hit | None:
+    row = conn.execute(
+        """SELECT id, ref, kind, path, start_line, end_line, symbol, title, text, created_at, parent
+           FROM chunks WHERE repo_id = ? AND ref = ?""", (repo_id, ref)).fetchone()
+    return Hit(**dict(row)) if row else None
+
+
+def releases_mentioning(repo_id: str, number: int, limit: int = 3) -> list[str]:
+    """Releases whose notes mention '#number', oldest first: usually the one that shipped the change."""
+    with store.session() as conn:
+        rows = conn.execute("""SELECT ref, text FROM chunks WHERE repo_id = ? AND kind = 'release' AND text LIKE ?
+                               ORDER BY created_at""", (repo_id, f"%#{number}%")).fetchall()
+        pulls = conn.execute("""SELECT ref, text FROM chunks WHERE repo_id = ? AND kind = 'release' AND text LIKE ?
+                                ORDER BY created_at""", (repo_id, f"%/{number}%")).fetchall()
+    pattern = re.compile(rf"(?:#|/pull/|/issues/){number}\b")
+    return list(dict.fromkeys(r["ref"] for r in (*rows, *pulls) if pattern.search(r["text"])))[:limit]
 
 
 def get_chunk(repo_id: str, ref: str) -> Hit | None:
@@ -218,27 +242,48 @@ _tracked_cache: dict[str, tuple[str, list[str]]] = {}
 
 
 def repo_dir(repo_id: str) -> Path:
-    return get_settings().repos_dir / repo_id
+    """The working tree of the commit the current index was built from."""
+    clone_dir = get_settings().repos_dir / repo_id
+    with store.session() as conn:
+        repo = store.get_repo(conn, repo_id)
+    if repo and repo["commit_sha"]:
+        tree = git.checkout_dir(clone_dir, repo["commit_sha"])
+        if tree.is_dir():
+            return tree
+    return clone_dir  # indexed before per-commit checkouts existed
+
+
+def clean_path(path: str) -> str:
+    """'./src/a.py' and '/src/a.py' -> 'src/a.py'; dotfiles such as '.github/x.yml' keep their dot."""
+    path = path.strip().strip("`")
+    while path.startswith(("./", "/")):
+        path = path.removeprefix("./").lstrip("/")
+    return path
+
+
+def _read_bytes(root: Path, path: str) -> bytes:
+    """Read a tracked file, refusing anything that resolves outside the checkout."""
+    full = root / path
+    if full.is_symlink() or not full.resolve().is_relative_to(root.resolve()):
+        raise KeyError(path)
+    return full.read_bytes()
 
 
 def tracked_files(repo_id: str) -> list[str]:
-    from repo_assist.ingest.git import _git
-
     root = repo_dir(repo_id)
-    head = _git(root, "rev-parse", "HEAD").strip()
+    head = git._git(root, "rev-parse", "HEAD").strip()
     cached = _tracked_cache.get(repo_id)
     if cached is None or cached[0] != head:
-        files = [f for f in _git(root, "ls-files").splitlines() if f]
-        _tracked_cache[repo_id] = cached = (head, files)
+        _tracked_cache[repo_id] = cached = (head, git.tracked_files(root))
     return cached[1]
 
 
 def read_lines(repo_id: str, path: str, start: int, end: int) -> tuple[list[str], int, int, int]:
     """Return (lines, start, end, total_lines) for a tracked file. Raises KeyError if not tracked."""
-    path = path.strip().lstrip("./")
+    path = clean_path(path)
     if path not in set(tracked_files(repo_id)):
         raise KeyError(path)
-    lines = (repo_dir(repo_id) / path).read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = _read_bytes(repo_dir(repo_id), path).decode("utf-8", errors="replace").splitlines()
     start = max(1, start)
     end = min(len(lines), max(start, end))
     return lines[start - 1:end], start, end, len(lines)
@@ -257,8 +302,8 @@ def grep(repo_id: str, pattern: str, path_glob: str | None = None, ignore_case: 
         try:
             if file_path.stat().st_size > 1_000_000:
                 continue
-            text = file_path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+            text = _read_bytes(root, path).decode("utf-8")
+        except (UnicodeDecodeError, OSError, KeyError):
             continue
         for lineno, line in enumerate(text.splitlines(), start=1):
             if regex.search(line):

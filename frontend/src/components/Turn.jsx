@@ -9,7 +9,6 @@ const TOOL_LABEL = {
   read_file: 'Read file',
   grep: 'Grep',
   list_files: 'List files',
-  search_commits: 'Search commits',
   code_history: 'Trace code history',
 };
 
@@ -19,8 +18,6 @@ function describeArgs(tool, args = {}) {
       return `${args.path}:${args.start_line ?? 1}-${args.end_line ?? ''}`;
     case 'grep':
       return `/${args.pattern}/${args.path_glob ? ` in ${args.path_glob}` : ''}`;
-    case 'search_commits':
-      return `/${args.pattern}/`;
     case 'code_history':
       return `${args.path}:${args.start_line}-${args.end_line}`;
     case 'list_files':
@@ -116,6 +113,8 @@ export default function Turn({ turn }) {
           </button>
         );
       }
+      // Answers are model output over untrusted text: only link to GitHub, and show other URLs as text.
+      if (!href?.startsWith('https://github.com/')) return <span title={href}>{children}</span>;
       return (
         <a href={href} target="_blank" rel="noreferrer">
           {children}
@@ -128,14 +127,26 @@ export default function Turn({ turn }) {
     <article className="turn">
       <div className="question">{turn.question}</div>
 
-      <Trace steps={turn.steps} running={running} />
+      {turn.saved && (
+        <div className="muted small">Saved answer from the evaluation run ({result.model}), not generated just now.</div>
+      )}
+
+      {turn.searching && running && <div className="muted small">Searching…</div>}
+      {turn.evidence && (
+        <div className="answer">
+          <p className="muted small">Best matches from the index. This is search only, so there is no written answer.</p>
+          {turn.evidence.length ? <Sources citations={turn.evidence} /> : <p>Nothing found.</p>}
+        </div>
+      )}
+
+      {!turn.searching && <Trace steps={turn.steps} running={running} />}
 
       {turn.status === 'error' && <div className="answer error-text">{turn.error}</div>}
 
       {result && (
         <div className="answer">
           {result.abstained && <div className="abstained">No grounded answer in the indexed evidence</div>}
-          <ReactMarkdown components={markdownComponents}>
+          <ReactMarkdown components={markdownComponents} disallowedElements={['img']}>
             {linkCitations(result.answer, result.citations)}
           </ReactMarkdown>
           {result.quotes?.length > 0 && (

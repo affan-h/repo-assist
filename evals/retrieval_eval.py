@@ -4,7 +4,10 @@ For each question with gold evidence, the question text is used as the query
 against the source/doc index (code gold) or the history index (history gold),
 and we record the rank of the first chunk that overlaps the gold evidence.
 
-    python evals/retrieval_eval.py --split test     # writes evals/results/test/retrieval.{json,md}
+    python evals/retrieval_eval.py --split dev      # writes evals/results/dev/retrieval.{json,md}
+
+Vector search uses whichever backend is configured. With REPO_ASSIST_QDRANT_URL set the
+results go to retrieval-qdrant.{json,md} instead, so the two backends can be compared.
 """
 
 import argparse
@@ -15,8 +18,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from evals.common import gold_items, load_questions, results_dir  # noqa: E402
+from evals.common import gold_items, load_questions, results_dir, splits  # noqa: E402
 from repo_assist import retrieval, store  # noqa: E402
+from repo_assist.config import get_settings  # noqa: E402
 
 MODES = ("bm25", "dense", "hybrid")
 DEPTH = 20
@@ -53,7 +57,7 @@ def summarise(ranks: list[int | None]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--split", choices=["dev", "test"], required=True)
+    parser.add_argument("--split", choices=splits(), required=True)
     parser.add_argument("--repo")
     args = parser.parse_args()
 
@@ -74,8 +78,11 @@ def main() -> None:
                for name, subset in subsets.items() if subset}
     out_dir = results_dir(args.split)
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "retrieval.json").write_text(json.dumps({"summary": summary, "questions": rows}, indent=2))
-    (out_dir / "retrieval.md").write_text(render(summary))
+    backend = "qdrant" if get_settings().qdrant_url else "exact"
+    name = "retrieval-qdrant" if backend == "qdrant" else "retrieval"
+    (out_dir / f"{name}.json").write_text(
+        json.dumps({"vector_backend": backend, "summary": summary, "questions": rows}, indent=2))
+    (out_dir / f"{name}.md").write_text(f"Vector backend: {backend}\n\n" + render(summary))
     print("\n" + render(summary))
 
 
