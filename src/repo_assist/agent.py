@@ -136,6 +136,16 @@ def _instructions(template: str) -> Callable[[RunContext[Deps]], str]:
     return render
 
 
+def _steps_left(ctx: RunContext[Deps]) -> str:
+    """Tell the agent when its step budget is nearly spent, while it can still write an answer."""
+    left = min(AGENT_LIMITS.request_limit - ctx.usage.requests, AGENT_LIMITS.tool_calls_limit - ctx.usage.tool_calls + 1)
+    if left > 4:
+        return ""
+    if left > 2:
+        return f"You have {left} steps left, including the answer. Make only the call that matters most, then answer."
+    return "You are out of steps for tools. Answer now from the evidence you have, or set abstained=true."
+
+
 async def _check_grounding(ctx: RunContext[Deps], answer: Answer) -> Answer:
     answer = number_inline_refs(answer, ctx.deps.evidence)
     problems = validate_answer(answer, ctx.deps.evidence, ctx.deps.question)
@@ -159,6 +169,7 @@ AGENTS: dict[Mode, Agent[Deps, Answer]] = {
     "closed_book": Agent(None, output_type=Answer, deps_type=Deps, retries=3,
                          instructions=_instructions(_CLOSED_BOOK_INSTRUCTIONS)),
 }
+AGENTS["agent"].instructions(_steps_left)
 _QUERY_WRITER: Agent[Deps, Queries] = Agent(None, output_type=Queries, deps_type=Deps, retries=2,
                                             instructions=_instructions(_QUERY_INSTRUCTIONS))
 

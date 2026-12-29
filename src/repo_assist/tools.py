@@ -20,6 +20,8 @@ SEARCH_RESULTS = 8
 SNIPPET_LINES = 30
 THREAD_PAGE_CHARS = 6000
 HISTORY_PREVIEW_CHARS = 700
+NOTHING_NEW = ("Every result was already shown to you in an earlier search, so rewording this search won't help. "
+               "Read a file or thread, follow a symbol, grep for a literal, or answer with what you have.")
 MAX_LISTED_FILES = 200
 REPEAT_MESSAGE = ("You already made this exact call; its results are earlier in the conversation. "
                   "Use different terms, another tool, or answer with the evidence you have.")
@@ -42,6 +44,7 @@ class Deps:
     evidence: dict[str, Evidence] = field(default_factory=dict)
     trace: dict[str, ToolCall] = field(default_factory=dict)
     seen_calls: set[str] = field(default_factory=set)
+    seen_hits: set[tuple] = field(default_factory=set)
 
     @property
     def repo_id(self) -> str:
@@ -54,6 +57,20 @@ class Deps:
             self.evidence[item.ref] = item
         elif item.text not in existing.text and existing.path is None:  # history: keep every excerpt seen
             existing.text = f"{existing.text}\n...\n{item.text}"
+
+    def format_new(self, hits: list, render) -> str:
+        """Show each search result in full once; later searches only name it."""
+        new, old = [], []
+        for hit in hits:
+            key = (hit.ref, hit.passage_offset)
+            (old if key in self.seen_hits else new).append(hit)
+            self.seen_hits.add(key)
+        parts = [render(hit) for hit in new]
+        if old:
+            parts.append("Already shown above: " + ", ".join(dict.fromkeys(h.ref for h in old)))
+        if old and not new:
+            parts.append(NOTHING_NEW)
+        return "\n\n".join(parts) or "No results."
 
     def is_repeat(self, ctx: RunContext, tool: str, args: dict) -> bool:
         """Small models sometimes loop on an identical call; tell them instead of re-running it."""
@@ -131,7 +148,7 @@ def search_code(ctx: RunContext[Deps], query: str) -> str:
     for hit in hits:
         ctx.deps.add(hit_evidence(hit))
     ctx.deps.record(ctx, "search_code", {"query": query}, f"{len(hits)} results", [h.ref for h in hits], started)
-    return "\n\n".join(format_code_hit(h) for h in hits) or "No results."
+    return ctx.deps.format_new(hits, format_code_hit)
 
 
 def search_history(ctx: RunContext[Deps], query: str) -> str:
@@ -145,7 +162,7 @@ def search_history(ctx: RunContext[Deps], query: str) -> str:
     for hit in hits:
         ctx.deps.add(Evidence(ref=hit.ref, kind=hit.kind, text=hit.text[:HISTORY_PREVIEW_CHARS], title=hit.title))
     ctx.deps.record(ctx, "search_history", {"query": query}, f"{len(hits)} results", [h.ref for h in hits], started)
-    return "\n\n".join(format_history_hit(h) for h in hits) or "No results."
+    return ctx.deps.format_new(hits, format_history_hit)
 
 
 def _ref_candidates(ref: str) -> list[str]:

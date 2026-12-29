@@ -210,3 +210,47 @@ def test_release_ref_candidates(ref, expected):
 
 def test_non_release_refs_are_unchanged():
     assert tools._ref_candidates("PR#12") == ["PR#12"]
+
+
+def test_repeated_results_are_named_not_shown_again(ingested_repo, monkeypatch):
+    returns = []
+
+    def respond(messages, info: AgentInfo) -> ModelResponse:
+        returns[:] = [p.content for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        queries = ["default timeout", "timeout default", "timeout default value"]
+        if len(returns) < 3:
+            return ModelResponse(parts=[ToolCallPart("search_code", {"query": queries[len(returns)]})])
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+            "answer": "Nothing found.", "citations": [], "abstained": True})])
+
+    monkeypatch.setattr(embeddings, "_embedder", HashEmbedder())
+    monkeypatch.setattr("repo_assist.tools.retrieval.search", _same_two_hits(ingested_repo))
+    asyncio.run(agent.answer(ingested_repo, "timeouts?", model=FunctionModel(respond)))
+    assert "Already shown" not in returns[0]
+    assert "Already shown above:" in returns[1] and tools.NOTHING_NEW in returns[1]
+    assert "DEFAULT_TIMEOUT = 5.0" in returns[0] and "DEFAULT_TIMEOUT = 5.0" not in returns[1]
+
+
+def _same_two_hits(repo_id):
+    from repo_assist import retrieval
+
+    hits = retrieval.search(repo_id, "timeout", retrieval.CODE_KINDS, k=2)
+    assert hits
+    return lambda *args, **kwargs: hits
+
+
+def test_the_agent_is_warned_before_its_steps_run_out(ingested_repo):
+    seen = []
+
+    def respond(messages, info: AgentInfo) -> ModelResponse:
+        seen.append(info.instructions or "")
+        if "out of steps" in seen[-1]:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
+                "answer": "Nothing found.", "citations": [], "abstained": True})])
+        return ModelResponse(parts=[ToolCallPart("grep", {"pattern": f"nothing{len(seen)}"})])
+
+    result = asyncio.run(agent.answer(ingested_repo, "timeouts?", model=FunctionModel(respond)))
+    assert result.error is None  # it answered by itself, without the fallback
+    assert "steps left" not in seen[0] and "out of steps" not in seen[0]
+    assert any("steps left" in s for s in seen)
+    assert len(seen) <= agent.AGENT_LIMITS.request_limit
