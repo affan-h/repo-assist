@@ -8,7 +8,9 @@ prompts for credentials.
 import os
 import re
 import shutil
+import signal
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -67,7 +69,82 @@ def _resolve(clone_dir: Path, ref: str | None) -> str:
     raise ValueError(f"No branch, tag or commit named {ref!r}")
 
 
-def clone(owner: str, name: str, dest: Path, ref: str | None = None) -> Checkout:
+class RepoTooLarge(ValueError):
+    """The repository is over the limits for a light index. Safe to show to the visitor."""
+
+
+@dataclass(frozen=True)
+class Limits:
+    """What a stranger's repository may cost a small public server."""
+    clone_mb: int = 60
+    files: int = 3000
+    checkout_mb: int = 80
+    clone_seconds: int = 120
+
+
+# Less memory for git, at the cost of speed.
+_LOW_MEMORY = ["-c", "pack.threads=1", "-c", "core.deltaBaseCacheLimit=16m", "-c", "core.packedGitLimit=64m",
+               "-c", "core.packedGitWindowSize=16m"]
+
+
+def _directory_mb(path: Path) -> float:
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except FileNotFoundError:  # git renames temporary files while we look
+                continue
+    return total / 1e6
+
+
+def _limited_clone(args: list[str], dest: Path, limits: Limits) -> None:
+    """Clone, but stop as soon as the download passes the size or time limit."""
+    process = subprocess.Popen(["git", *_LOW_MEMORY, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               env=_ENV, start_new_session=True)
+    deadline = time.monotonic() + limits.clone_seconds
+    try:
+        while process.poll() is None:
+            if _directory_mb(dest) > limits.clone_mb:
+                raise RepoTooLarge(f"This repository's history is over {limits.clone_mb} MB, too large for the demo server.")
+            if time.monotonic() > deadline:
+                raise RepoTooLarge("Downloading this repository took too long for the demo server.")
+            time.sleep(0.5)
+        if process.returncode != 0:
+            raise RuntimeError("git clone failed")
+        if _directory_mb(dest) > limits.clone_mb:
+            raise RepoTooLarge(f"This repository's history is over {limits.clone_mb} MB, too large for the demo server.")
+    except BaseException:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)  # git's helpers too, not just the parent
+            process.wait()
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+
+
+def _check_tree(clone_dir: Path, sha: str, limits: Limits) -> None:
+    """Add up the files before writing them out: a tiny repository can expand to billions of files."""
+    process = subprocess.Popen(["git", "-C", str(clone_dir), "ls-tree", "-r", "-l", "-z", sha],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=_ENV)
+    files = size = 0
+    pending = b""
+    try:
+        while block := process.stdout.read(65536):
+            *entries, pending = (pending + block).split(b"\0")
+            for entry in entries:
+                blob_size = entry.split(b"\t", 1)[0].split()[-1]
+                files += 1
+                size += int(blob_size) if blob_size.isdigit() else 0
+            if files > limits.files or size > limits.checkout_mb * 1e6:
+                raise RepoTooLarge(f"This repository has more than {limits.files:,} files or {limits.checkout_mb} MB of "
+                                   "them, too large for the demo server.")
+    finally:
+        process.kill()
+        process.stdout.close()
+        process.wait()
+
+
+def clone(owner: str, name: str, dest: Path, ref: str | None = None, limits: Limits | None = None) -> Checkout:
     """Clone (or fetch) a GitHub repo and check out `ref` (default branch head if None).
 
     Every commit gets its own working tree, so indexing a new commit never changes the files
@@ -78,17 +155,20 @@ def clone(owner: str, name: str, dest: Path, ref: str | None = None) -> Checkout
     """
     if not (dest / ".git").exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(
-            ["git", "clone", "--quiet", "--no-checkout", "--", f"https://github.com/{owner}/{name}.git", str(dest)],
-            capture_output=True, text=True, check=False, env=_ENV,
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"git clone failed: {result.stderr.strip()}")
+        args = ["clone", "--quiet", "--no-checkout", "--", f"https://github.com/{owner}/{name}.git", str(dest)]
+        if limits:
+            _limited_clone(args, dest, limits)
+        else:
+            result = subprocess.run(["git", *args], capture_output=True, text=True, check=False, env=_ENV)
+            if result.returncode != 0:
+                raise RuntimeError(f"git clone failed: {result.stderr.strip()}")
     else:
         _git(dest, "fetch", "--quiet", "--tags", "--force", "origin")
         _git(dest, "remote", "set-head", "origin", "--auto")
 
     sha = _resolve(dest, ref)
+    if limits:
+        _check_tree(dest, sha, limits)
     tree = checkout_dir(dest, sha)
     if not (tree / ".git").exists():
         _git(dest, "worktree", "prune")

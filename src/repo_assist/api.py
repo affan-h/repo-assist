@@ -12,7 +12,8 @@
 
 `ask` uses the server's own model, or the visitor's if the request has X-Model-Provider and
 X-Model-Key (and optionally X-Model-Name). With REPO_ASSIST_PUBLIC=1 the server's own model is
-never used and repositories can't be added, so strangers can't spend its owner's quota.
+never used, so strangers can't spend its owner's quota, and repositories they add get a small,
+keyword-only index (`ingest(light=True)`).
 
 Set REPO_ASSIST_API_TOKEN to require `Authorization: Bearer <token>` on every /api route
 except /api/health. Do that before exposing the server beyond your own machine: anyone who
@@ -24,12 +25,16 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -39,7 +44,7 @@ from pydantic_ai.exceptions import AgentRunError, ModelHTTPError, UserError
 from repo_assist import agent, ingest, retrieval, store
 from repo_assist.claude_cli import ClaudeCliError, ClaudeCliLimit
 from repo_assist.config import get_settings
-from repo_assist.ingest.git import parse_repo_url, upstream_sha
+from repo_assist.ingest.git import Limits, parse_repo_url, upstream_sha
 from repo_assist.retry import is_daily_quota
 from repo_assist.visitor import PROVIDERS, BadCredentials, visitor_model
 
@@ -128,8 +133,13 @@ class IngestRequest(BaseModel):
     ref: str | None = Field(default=None, description="Commit, tag or branch (default: default branch)")
 
 
+# Public names for how an answer is produced. The evaluation calls RAG-Fusion `strong_rag`.
+MODES = {"agent": "agent", "rag_fusion": "strong_rag"}
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
+    mode: Literal["agent", "rag_fusion"] = "agent"
 
 
 def _repo_or_404(repo_id: str) -> dict:
@@ -172,13 +182,13 @@ def _request_model(request: Request):
     return None
 
 
-async def _answer(repo_id: str, question: str, model, **kwargs):
+async def _answer(repo_id: str, req: AskRequest, model, **kwargs):
     global _answering
     if get_settings().public and _answering >= MAX_ANSWERS:
         raise HTTPException(503, "The demo is busy. Try again in a minute.")
     _answering += 1
     try:
-        return await agent.answer(repo_id, question, model=model, **kwargs)
+        return await agent.answer(repo_id, req.question, mode=MODES[req.mode], model=model, **kwargs)
     finally:
         _answering -= 1
 
@@ -204,6 +214,72 @@ def config() -> dict:
     return {"public": get_settings().public, "providers": {k: asdict(p) for k, p in PROVIDERS.items()}}
 
 
+MAX_VISITOR_REPOS = 3
+_visitor_lock = threading.Lock()
+
+
+def _add_visitor_repo(req: IngestRequest) -> dict:
+    """Queue a light index of a stranger's repository: one at a time, and only the newest few are kept."""
+    owner, name = parse_repo_url(req.url)
+    _refuse_if_huge(owner, name)
+    with _visitor_lock:
+        repo_id = ingest.resolve_repo_id(owner, name)
+        with store.session() as conn:
+            repos = store.list_repos(conn)
+            existing = next((r for r in repos if r["id"] == repo_id), None)
+            if existing and (existing["owner"].lower(), existing["name"].lower()) != (owner.lower(), name.lower()):
+                raise HTTPException(409, "Another repository on this server already has that name.")
+            if existing and existing["status"] != "failed" and (
+                    not existing["added_by_visitor"] or existing["requested_ref"] == req.ref):
+                return existing  # prebuilt, or already added
+            if any(r["status"] in ("queued", "ingesting") for r in repos):
+                raise HTTPException(409, "The demo is indexing another repository. Try again in a minute.")
+            added = sorted((r for r in repos if r["added_by_visitor"] and r["id"] != repo_id),
+                           key=lambda r: r["updated_at"])
+            for old in added[:max(0, len(added) - MAX_VISITOR_REPOS + 1)]:
+                _forget(conn, old["id"])
+            if existing:
+                _forget(conn, repo_id)
+        ingest.register_repo(req.url, req.ref)
+        with store.session() as conn:
+            store.update_repo(conn, repo_id, added_by_visitor="1")
+    _ingest_pool.submit(_run_visitor_ingest, repo_id, req.ref)
+    return _repo_or_404(repo_id)
+
+
+def _refuse_if_huge(owner: str, name: str) -> None:
+    """Ask GitHub for the size first, so a giant repository doesn't hold up the queue until its clone is stopped."""
+    try:
+        reply = httpx.get(f"https://api.github.com/repos/{owner}/{name}", timeout=5, follow_redirects=True)
+        size_mb = reply.json()["size"] / 1000 if reply.status_code == 200 else 0
+    except (httpx.HTTPError, ValueError, KeyError):
+        return  # unknown or rate-limited: the clone enforces the real limit
+    if size_mb > 5 * Limits().clone_mb:  # GitHub's figure can be well above what a clone downloads
+        raise HTTPException(400, f"This repository is about {size_mb:,.0f} MB, too large for the demo server.")
+
+
+def _forget(conn, repo_id: str) -> None:
+    store.delete_repo(conn, repo_id)
+    clone_dir = get_settings().repos_dir / repo_id
+    for path in (clone_dir, *clone_dir.parent.glob(f"{repo_id}@*")):
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _run_visitor_ingest(repo_id: str, ref: str | None) -> None:
+    try:
+        ingest.ingest(repo_id, ref=ref, light=True)
+    except Exception as exc:
+        log.exception("Light ingestion of %s failed", repo_id)
+        if isinstance(exc, ValueError):  # too large, or no such ref: written for the visitor
+            message = str(exc)
+        elif "git clone failed" in str(exc):
+            message = "GitHub has no public repository with that name."
+        else:
+            message = "This repository could not be indexed."
+        with store.session() as conn:
+            store.update_repo(conn, repo_id, error=message)
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -217,12 +293,12 @@ def list_repos() -> list[dict]:
 
 @app.post("/api/repos", status_code=202)
 def create_repo(req: IngestRequest) -> dict:
-    if get_settings().public:
-        raise HTTPException(403, "Repositories can't be added to the public demo. Run repo-assist yourself to index your own.")
     try:
         parse_repo_url(req.url)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if get_settings().public:
+        return _add_visitor_repo(req)
     with store.session() as conn:
         busy = conn.execute("SELECT id FROM repos WHERE status IN ('queued', 'ingesting')").fetchone()
     repo_id = ingest.register_repo(req.url, req.ref)
@@ -255,7 +331,7 @@ async def ask(repo_id: str, req: AskRequest, request: Request) -> dict:
     _ready_or_409(repo_id)
     model = _request_model(request)
     try:
-        result = await _answer(repo_id, req.question, model)
+        result = await _answer(repo_id, req, model)
     except Exception as exc:
         status, message = _failure(exc, model)
         raise HTTPException(status, message) from None
@@ -270,7 +346,7 @@ async def ask_stream(repo_id: str, req: AskRequest, request: Request) -> Streami
 
     async def produce() -> None:
         try:
-            await _answer(repo_id, req.question, model, on_event=queue.put_nowait)
+            await _answer(repo_id, req, model, on_event=queue.put_nowait)
         except Exception as exc:  # surface model/API failures to the client
             queue.put_nowait({"type": "error", "message": _failure(exc, model)[1]})
         finally:

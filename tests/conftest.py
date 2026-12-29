@@ -136,7 +136,7 @@ def ingested_repo(data_dir, fixture_repo, monkeypatch, backend, tmp_path_factory
     """The fixture repo registered as `acme/widget` and fully ingested (no network)."""
     from repo_assist import ingest
 
-    def fake_clone(owner, name, dest, ref=None):
+    def fake_clone(owner, name, dest, ref=None, limits=None):
         if not dest.exists():
             shutil.copytree(fixture_repo, dest)
         sha = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],

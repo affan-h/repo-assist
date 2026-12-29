@@ -41,9 +41,18 @@ def register_repo(url: str, ref: str | None = None) -> str:
     return repo_id
 
 
-def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True,
+LIGHT_COMMITS = 1000
+LIGHT_NOTE = ("Light index: code, docs and recent commits with keyword search. Issues, pull requests and "
+              "search by meaning are only in a full index.")
+
+
+def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True, light: bool = False,
            embedder: Embedder | None = None, on_progress: Callable[[str], None] = lambda _: None) -> dict:
-    """Run the full pipeline for a registered repo. Returns per-kind chunk counts."""
+    """Run the full pipeline for a registered repo. Returns per-kind chunk counts.
+
+    `light` is for a stranger's repository on a small public server: size limits, no embeddings and
+    no GitHub API, so it takes about a minute rather than many.
+    """
     settings = get_settings()
     conn = store.connect()
     started = time.monotonic()
@@ -64,11 +73,11 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
         previous_sha = repo["commit_sha"]
 
         stage(f"Cloning {owner}/{name}")
-        checkout = git.clone(owner, name, clone_dir, ref)
+        checkout = git.clone(owner, name, clone_dir, ref, **({"limits": git.Limits()} if light else {}))
 
         stage("Parsing source code and docs")
         chunks, symbols, calls = [], [], []
-        warnings: list[str] = []
+        warnings: list[str] = [LIGHT_NOTE] if light else []
         too_large = []
         for path in git.tracked_files(checkout.path):
             file_path = checkout.path / path
@@ -88,8 +97,10 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
                             f"index (still readable by the agent): {', '.join(too_large[:5])}")
         if include_history:
             stage("Reading commit history")
-            chunks += git.commit_chunks(checkout.path, settings.max_commits)
-            if settings.github_token:
+            chunks += git.commit_chunks(checkout.path, LIGHT_COMMITS if light else settings.max_commits)
+            if light:
+                pass  # said in LIGHT_NOTE
+            elif settings.github_token:
                 stage("Fetching releases, issues, pull requests and discussions")
                 cutoff = datetime.fromisoformat(checkout.date).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 try:
@@ -109,12 +120,15 @@ def ingest(repo_id: str, ref: str | None = None, *, include_history: bool = True
             unique.setdefault(chunk.ref, chunk)
         chunks = list(unique.values())
 
-        embedder = embedder or get_embedder()
-        stage(f"Embedding {len(chunks)} chunks")
-        chunk_vectors = list(embed_with_cache(
-            conn, embedder, [c.embed_text or c.text for c in chunks],
-            progress=lambda done, total: stage(f"Embedding chunks ({done}/{total} new)"),
-        ))
+        if light:
+            chunk_vectors = [None] * len(chunks)
+        else:
+            embedder = embedder or get_embedder()
+            stage(f"Embedding {len(chunks)} chunks")
+            chunk_vectors = list(embed_with_cache(
+                conn, embedder, [c.embed_text or c.text for c in chunks],
+                progress=lambda done, total: stage(f"Embedding chunks ({done}/{total} new)"),
+            ))
 
         # Comment-level passages of long threads: keyword-searchable, not embedded.
         passages = [p for c in chunks for p in github.split_passages(c)]

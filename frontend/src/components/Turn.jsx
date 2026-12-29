@@ -2,6 +2,7 @@ import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 
 const TOOL_LABEL = {
+  rag_fusion: 'Searches written by the model',
   search_code: 'Search code & docs',
   search_history: 'Search history',
   read_thread: 'Read thread',
@@ -125,7 +126,10 @@ export default function Turn({ turn }) {
 
   return (
     <article className="turn">
-      <div className="question">{turn.question}</div>
+      <div className="question">
+        {turn.question}
+        {turn.mode === 'rag_fusion' && <span className="mode-tag">RAG-Fusion</span>}
+      </div>
 
       {turn.saved && (
         <div className="muted small">Saved answer from the evaluation run ({result.model}), not generated just now.</div>

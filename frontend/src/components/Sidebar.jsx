@@ -31,7 +31,8 @@ function RepoItem({ repo, selected, onSelect }) {
         )}
         {stats.warnings?.length > 0 && (
           <span className="repo-meta warn-text" title={stats.warnings.join('\n')}>
-            ⚠ {stats.warnings.length === 1 ? 'Partial index (hover for details)' : `${stats.warnings.length} warnings`}
+            {stats.warnings[0].startsWith('Light index') ? 'ⓘ' : '⚠'}{' '}
+            {stats.warnings[0].startsWith('Light index') ? 'Light index: no issues or PRs' : stats.warnings.length === 1 ? 'Partial index (hover for details)' : `${stats.warnings.length} warnings`}
           </span>
         )}
       </button>
@@ -81,19 +82,7 @@ export default function Sidebar({ repos, selectedId, onSelect, onIngest, config,
         </ul>
       )}
 
-      {config && <ModelPanel config={config} credentials={credentials} onChange={onCredentials} />}
-
-      {config?.public && (
-        <p className="muted small">
-          This is a public demo with fixed repositories. To index your own, run{' '}
-          <a href="https://github.com/affan-h/repo-assist" target="_blank" rel="noreferrer">
-            repo-assist
-          </a>{' '}
-          on your machine.
-        </p>
-      )}
-
-      {!config?.public && <form className="ingest-form" onSubmit={submit}>
+      <form className="ingest-form" onSubmit={submit}>
         <h2 className="section-label">Add a repository</h2>
         <input
           value={url}
@@ -113,9 +102,23 @@ export default function Sidebar({ repos, selectedId, onSelect, onIngest, config,
         </button>
         {error && <p className="error-text small">{error}</p>}
         <p className="muted small">
-          Indexes code, docs, commits, issues, PRs, discussions and releases. Small repos take a few minutes on CPU.
+          {config?.public
+            ? 'Any small public GitHub repository, no key needed to search it. Indexes code, docs and recent commits. Other visitors can see it, and it is removed when newer ones are added or the server restarts.'
+            : 'Indexes code, docs, commits, issues, PRs, discussions and releases. Small repos take a few minutes on CPU.'}
         </p>
-      </form>}
+      </form>
+
+      {config && <ModelPanel config={config} credentials={credentials} onChange={onCredentials} />}
+
+      {config?.public && (
+        <p className="muted small">
+          This is a public demo. For a full index with issues and pull requests, or a private repository, run{' '}
+          <a href="https://github.com/affan-h/repo-assist" target="_blank" rel="noreferrer">
+            repo-assist
+          </a>{' '}
+          on your machine.
+        </p>
+      )}
     </aside>
   );
 }

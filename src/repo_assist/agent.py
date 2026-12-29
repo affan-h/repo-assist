@@ -259,10 +259,12 @@ def _baseline_context(deps: Deps, question: str) -> str:
     return "\n\n".join(blocks)
 
 
-async def _strong_rag_context(deps: Deps, question: str, model) -> tuple[str, object]:
-    """Model-written queries, fused with the question itself, and whole chunks up to a large budget."""
+async def _strong_rag_context(deps: Deps, question: str, model,
+                              emit: Callable[[dict], None] = lambda event: None) -> tuple[str, object]:
+    """RAG-Fusion. Model-written queries, fused with the question itself, and whole chunks up to a large budget."""
     written = await _QUERY_WRITER.run(question, model=model, deps=deps)
     queries = [question, *written.output.queries]
+    emit({"type": "tool_call", "id": "fusion", "tool": "rag_fusion", "args": {"query": " · ".join(written.output.queries)}})
     code_hits, history_hits = {}, {}
     code_ranks, history_ranks = [], []
     for query in queries:
@@ -275,6 +277,8 @@ async def _strong_rag_context(deps: Deps, question: str, model) -> tuple[str, ob
         history_ranks.append([h.ref for h in hits])
     code_order = [ref for ref, _ in retrieval.reciprocal_rank_fusion(code_ranks)]
     history_order = [ref for ref, _ in retrieval.reciprocal_rank_fusion(history_ranks)]
+    emit({"type": "tool_result", "id": "fusion", "refs": [],
+          "summary": f"{len(code_order)} code and {len(history_order)} history results, merged by rank"})
 
     blocks, size = [], 0
     for pair in zip_longest(code_order, history_order):  # alternate, so neither kind crowds out the other
@@ -330,7 +334,7 @@ async def answer(repo_id: str, question: str, mode: Mode = "agent", model: "str 
         if mode == "baseline":
             prompt = f"Question: {question}\n\nRetrieved evidence:\n\n{_baseline_context(deps, question)}"
         elif mode == "strong_rag":
-            context, usage = await _strong_rag_context(deps, question, model)
+            context, usage = await _strong_rag_context(deps, question, model, emit)
             prompt = f"Question: {question}\n\nRetrieved evidence:\n\n{context}"
         async with AGENTS[mode].iter(prompt, model=model, deps=deps, usage_limits=AGENT_LIMITS) as run:
             async for node in run:
