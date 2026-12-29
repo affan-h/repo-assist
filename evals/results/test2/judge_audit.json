@@ -1,0 +1,66 @@
+{
+  "judge_model": "claude-cli:claude-opus-5-6",
+  "second_judge_model": "claude-cli:claude-haiku-5-5",
+  "answers": 117,
+  "unparsed": 0,
+  "decisions": 246,
+  "agreement": 0.9796747967479674,
+  "kappa": 0.9177697553148815,
+  "judge_covered_rate": 0.8658536585365854,
+  "second_judge_covered_rate": 0.8455284552845529,
+  "correctness": {
+    "agent": {
+      "judge": 0.7606837606837608,
+      "second_judge": 0.7606837606837608
+    },
+    "baseline": {
+      "judge": 0.6837606837606838,
+      "second_judge": 0.6837606837606838
+    },
+    "closed_book": {
+      "judge": 0.5726495726495726,
+      "second_judge": 0.5341880341880342
+    },
+    "strong_rag": {
+      "judge": 0.8931623931623932,
+      "second_judge": 0.8931623931623932
+    }
+  },
+  "disagreements": [
+    {
+      "id": "RO10",
+      "system": "closed_book",
+      "fact": "The block's result goes to block_result and if_match then throws :halt with response.finish",
+      "judge": true,
+      "second_judge": false
+    },
+    {
+      "id": "CL1",
+      "system": "closed_book",
+      "fact": "Parsing would be ambiguous: when --host appears before the option that selects the group, it can't tell which one is meant",
+      "judge": true,
+      "second_judge": false
+    },
+    {
+      "id": "CL13",
+      "system": "agent",
+      "fact": "The system says it found no such mode or saved history",
+      "judge": true,
+      "second_judge": false
+    },
+    {
+      "id": "AP4",
+      "system": "closed_book",
+      "fact": "There was no way to represent 'not presented': reading an absent option without a default threw a logic_error",
+      "judge": true,
+      "second_judge": false
+    },
+    {
+      "id": "RO5",
+      "system": "closed_book",
+      "fact": "It changes the behaviour of the h method",
+      "judge": true,
+      "second_judge": false
+    }
+  ]
+}

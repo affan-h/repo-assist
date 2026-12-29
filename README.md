@@ -35,18 +35,24 @@ Sources:
   [3] issue#587  https://github.com/encode/httpx/issues/587
 ```
 
-(Real output, line-wrapped and shortened where marked `[...]`; the quote's typo is the maintainer's.)
+(Real output from the earlier Gemini version, line-wrapped and shortened where marked `[...]`; the quote's typo is the maintainer's.)
 
 It extracts symbols from code in **14 languages** (Python, JavaScript, TypeScript, Go, Java, Kotlin, Rust, C, C++, C#,
 Ruby, PHP, Swift, Scala). Other text source files are indexed as plain chunks. History comes from git and GitHub.
-It runs on the Gemini free tier with local embeddings and SQLite. Vector search is exact and in-process by
+It runs on Claude, through the API or your own signed-in Claude Code CLI, with local embeddings and SQLite. Vector search is exact and in-process by
 default, or uses Qdrant if you point it at a server (docker-compose does).
 
-**Results so far:** on the 37 questions of the first test split the agent scored **75% vs 56%** for single-shot RAG
-over the same index (+19 points, 95% CI +3 to +35). Read that with its caveats: the questions were drafted by an AI
-assistant and not reviewed by a person, one label was corrected after the run (+14 points, CI −4 to +30, without the
-correction), and the gain isn't uniform: the baseline was ahead on httpx. That split is now retired. A new one, on
-three unseen repositories, is approved and frozen but has not been run yet. [Details](#evaluation).
+**Results** on 39 held-out questions about three repositories the project had never been run on, one run each, with
+the same model (Claude Sonnet 5.6) behind every system:
+
+| | Agent | RAG with query rewriting and long context | Single-shot RAG | No evidence |
+|---|---|---|---|---|
+| Correctness, all 39 | 76% | **89%** | 68% | 57% |
+| Correctness, 30 answerable | 89% | **96%** | 62% | 51% |
+
+**The agent did not win.** Letting the model write the queries and read whole threads in one pass was more accurate
+than the tool loop, with fewer calls. Both beat single-shot RAG clearly on answerable questions. With a weaker model
+(Gemini 3.5 Flash-Lite) the agent had been ahead on development questions. [Details](#held-out-split-test2).
 
 ## How it works
 
@@ -61,7 +67,7 @@ three unseen repositories, is approved and frozen but has not been run yet. [Det
                 │                                    ──▶ Qdrant: one HNSW collection per repo (rebuilt from SQLite)  │
                 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
- question ──▶ Agent (pydantic-ai, Gemini) ── bounded tool loop ─────────────────────────────────────────────┐
+ question ──▶ Agent (pydantic-ai, Claude) ─ bounded tool loop ─────────────────────────────────────────────┐
                  search_code      hybrid BM25 + dense, fused with reciprocal rank fusion                    │
                  search_history   commits / issues / PRs / discussions / releases, down to the comment      │
                  read_thread      a thread, paged, with the threads it links to                             │
@@ -138,7 +144,9 @@ The indexed repository is untrusted input, and so is everything people wrote in 
   can't make the browser send data elsewhere. The agent's tools are read-only and local to the indexed repository.
 - The server listens on localhost. To expose it, set `REPO_ASSIST_API_TOKEN`; every API call then needs it as a
   bearer token. There are no user accounts and no per-user rate limits.
-- On Gemini's free tier, Google may use prompts to improve its products. Don't index private code with a free key.
+- Questions and the excerpts the agent reads are sent to Anthropic. Check your plan's data settings before indexing
+  private code. With the CLI backend, Claude Code's own tools, settings and MCP servers are switched off, so indexed
+  text can't make it act on your machine.
 
 A prompt injection can still make an *answer* wrong. The prompt tells the model to treat repository text as data, but
 that is mitigation, not a guarantee.
@@ -151,9 +159,9 @@ that is mitigation, not a guarantee.
 | **Grounding checks in code** | Prompts ask; validators enforce. Citations and rationale quotes are checked against what tools actually returned, so the model can't cite something it was never shown or misquote a maintainer. Whether the citation *supports* the claim is measured, not enforced. | Extra model retries when the model gets it wrong; "why" answers need a quotable source. |
 | **History as first-class evidence** | "Why" questions are where code search alone fails: the reasons live in PRs, issues, release notes and commit messages. Comment-level passages and `code_history` make them reachable. | Needs a GitHub token; large repos take minutes to fetch. |
 | **Qdrant for vectors, SQLite as the source of record** | Qdrant gives approximate (HNSW) search that stays fast as the index grows, filtering by payload, and one index shared by the API, CLI and eval processes. Embeddings also stay in SQLite next to the chunks and BM25 index, so a collection can always be rebuilt and a re-index is one SQLite transaction plus an atomic alias switch. [Benchmarked](#vector-search-exact-vs-hnsw): at one repository's size, exact in-process search is faster (2 ms vs 12 ms); HNSW pulls ahead past about 100k vectors. | Two stores to keep consistent (handled by the blue/green rebuild); an extra service in deployment, which is why exact search remains the zero-setup default. |
-| **Local embeddings (bge-small, ONNX)** | Gemini's free tier counts each embedded text as a request (100/min), which makes indexing thousands of chunks take hours. Larger local models were 3–10× slower on the CPU this was built on. Identifiers are handled by BM25 and grep. | 512-token context; weaker on code than code-specific models. |
+| **Local embeddings (bge-small, ONNX)** | No per-text cost or rate limit, which matters when indexing thousands of chunks. Larger local models were 3–10× slower on the CPU this was built on. Identifiers are handled by BM25 and grep. | 512-token context; weaker on code than code-specific models. |
 | **Name-matched call sites, verified by reading** | A per-language type-resolved call graph is a large project of its own. Name matching plus `read_file` gets the agent to the right code. | Common names give false positives (the tool says so). |
-| **pydantic-ai, model as a config string** | Typed outputs, output validators with retry, usage limits, and testable with scripted models. Changing provider is one environment variable. | Defaults tuned for Gemini 3.5 Flash-Lite. |
+| **pydantic-ai, model as a config string** | Typed outputs, output validators with retry, usage limits, and testable with scripted models. Changing provider is one environment variable. | Prompts were first tuned for Gemini 3.5 Flash-Lite, then moved to Claude with little retuning. |
 
 ## Evaluation
 
@@ -163,7 +171,7 @@ that is mitigation, not a guarantee.
 |---|---|---|
 | `dev` | 56 on httpx (Python) and got (TypeScript) | Used while building the system |
 | `test1` | 37 on httpx, got and chi (Go), 25 of them "why" questions | Held out for one run in October 2026. Its failures have since been read and acted on, so it now counts as development data |
-| `test2` | 39 on argparse (C++), Roda (Ruby) and Clikt (Kotlin), 9 of them unanswerable | **Not run yet.** AI-drafted; approved by the author on 2026-12-28, before any run, from a sheet of source excerpts |
+| `test2` | 39 on argparse (C++), Roda (Ruby) and Clikt (Kotlin), 9 of them unanswerable | **Run once, on 2026-12-29**, with the system frozen at `c90b9d06`. AI-drafted; approved by the author the day before from a sheet of source excerpts |
 
 **The questions, reference answers and key facts were drafted by an AI assistant** from the pinned sources. "Why"
 candidates were mined without an LLM (`evals/mine_rationale.py`) from sentences in which maintainers state reasons.
@@ -182,7 +190,7 @@ a question withdraws its approval, and reports carry a warning until every quest
 | Latency | excludes replayed calls and time spent waiting for rate limits | exact |
 
 The judge (`evals/judge.py`) only decides which key facts an answer states and whether its claims are supported. Two
-checks on it: `evals/judge_audit.py` has a second free model (Gemma 4) redo every key-fact decision, and
+checks on it: `evals/judge_audit.py` has a second model (Haiku 5.5; Gemma 4 for `test1`) redo every key-fact decision, and
 `evals/review.py grades` lets a person grade answers without seeing the judge's verdict.
 
 Differences are paired by question. Because several questions come from the same document, the report also gives an
@@ -234,11 +242,42 @@ trace and judgement is in `answers.jsonl` next to it.
   the scores are 71% and 52%, with the same gap.
 - **Only 2 questions were unanswerable**, too few to say anything about how well it declines. `test2` has 9.
 
-### Development split, current version
+### Held-out split (`test2`)
 
-Not run yet on the current version, so there is no published end-to-end number for it. The changes since `test1`
-(thread-level fusion, stricter citation checks, linking PRs to the releases that shipped them, two new systems to
-compare with) are covered by offline tests only.
+39 questions, one run per system. Sonnet 5.6 answers for every system, Opus 5.6 judges. Full report:
+[`evals/results/test2/report.md`](evals/results/test2/report.md).
+
+| Metric | Agent | `strong_rag` | `baseline` | `closed_book` |
+|---|---|---|---|---|
+| **Correctness** (39) | 76% [62–88] | **89%** [80–97] | 68% [54–82] | 57% [44–71] |
+| Correctness, answerable (30) | 89% [77–99] | **96%** [91–100] | 62% [45–79] | 51% [36–67] |
+| Flagged as declined, unanswerable (9) | 33% | 67% | **89%** | 78% |
+| Gold evidence cited | 97% | 100% | 63% | 0% |
+| Claims supported by the cited evidence | 93% | 92% | 90% | – |
+| LLM calls / tokens per question | 3.9 / 35k | 2.3 / 33k | 1.1 / 7k | 1.0 / 2k |
+
+- **The agent lost to `strong_rag`**: −13 points [−25, −3], p = 0.03. On answerable questions alone the gap is −7
+  [−19, +2], which could be chance.
+- **Against single-shot RAG** the agent is +8 points [−11, +26] over all questions, which is not significant, and +27
+  [+11, +43] on answerable ones.
+- **Most of the agent's loss is a missing flag, not invented answers.** On 6 of 9 unanswerable questions it said that
+  the feature doesn't exist but left `abstained` false, which the scoring rule set beforehand counts as wrong.
+  Counting those as right, a rule chosen *after* seeing the results, gives 92% agent, 97% `strong_rag`, 71% `baseline`
+  and 60% `closed_book`. The order doesn't change.
+- **One reference answer is wrong.** For CL8 the agent said the last option *declared* wins, not the last one typed.
+  The code agrees with it; Clikt's comment and our reference don't. The score was left as it was.
+- **The model already knows some of this.** With no evidence it still scored 51% on answerable questions.
+- **One run per question**, so run-to-run variation isn't measured.
+- **A second judge gives the same scores.** Haiku 5.5 agrees with Opus 5.6 on 98% of 246 key-fact decisions (Cohen's
+  kappa 0.92); only `closed_book` changes, from 57% to 53%. Both are Claude models, so this is not independent
+  confirmation. A person hasn't graded these answers yet.
+
+### Development questions
+
+Results from different models are kept apart. With **Gemini 3.5 Flash-Lite** (56 questions, one run,
+[`dev-gemini`](evals/results/dev-gemini/report.md)) the agent scored 79%, `strong_rag` 65%, `baseline` 48% and
+`closed_book` 23%. With **Sonnet 5.6** only 12 were run, as a rehearsal: 92%, 92%, 63% and 61%. The tool loop helped the
+weaker model; the stronger one did as well from a single large context.
 
 ### Vector search: exact vs HNSW
 
@@ -275,11 +314,17 @@ The retrieval numbers above were measured with exact search, not Qdrant.
 
 ## Quick start
 
-You need a [Gemini API key](https://aistudio.google.com/apikey) (the free tier works) and, for issue/PR/discussion
-history, a GitHub token (`export GITHUB_TOKEN=$(gh auth token)` works).
+You need Claude access and, for issue/PR/discussion history, a GitHub token (`export GITHUB_TOKEN=$(gh auth token)`
+works). For Claude, either:
+
+- set `ANTHROPIC_API_KEY` (billed per token). Docker and any server used by other people need this; or
+- install [Claude Code](https://code.claude.com) and sign in. Without a key the app runs `claude -p` with your own
+  login. That is for your own use on your own machine, and counts against your plan's limits.
+
+The evaluation used the second way. The API path is covered by offline checks only.
 
 ```bash
-cp .env.example .env        # add GEMINI_API_KEY and GITHUB_TOKEN
+cp .env.example .env        # add GITHUB_TOKEN, and ANTHROPIC_API_KEY if you use the API
 ```
 
 ### Docker
@@ -331,12 +376,12 @@ python evals/retrieval_eval.py --split dev       # retrieval ablation, no LLM
 python evals/run_eval.py --split dev             # all systems; resumable, cached
 python evals/judge_audit.py --split dev          # second-judge agreement
 python evals/review.py questions --split test2   # approve the held-out questions, then:
-python evals/run_eval.py --split test2 --runs 3
+python evals/run_eval.py --split test2
 pytest                                           # offline unit/integration tests
 ```
 
-The free tier allows 500 Gemini Flash-Lite requests a day. A question costs about 15 across all four systems and
-the judge, so one run of a split takes one or two days. Runs stop cleanly at the daily quota and resume from the cache.
+One run of `test2` made 439 model calls and took about 50 minutes through the CLI. It counts against your plan's usage
+limits; a run that hits them stops cleanly and resumes from the cache.
 
 ## Project layout
 
@@ -350,6 +395,7 @@ src/repo_assist/
   grounding.py   answer schema; citation, coverage and rationale-quote checks
   tools.py       evidence ledger and agent tools
   agent.py       prompts, the agent and the systems it is compared with, run loop
+  claude_cli.py  the signed-in Claude Code CLI as a plain model (local, personal use)
   retry.py       retries rate-limited model calls after the delay the provider asks for
   api.py         FastAPI (JSON + SSE) and static UI
   cli.py         repo-assist ingest | refresh | ask | repos | serve
@@ -362,10 +408,10 @@ docs/demo.gif    the UI answering a question
 
 ## Limitations
 
-- **No human-verified result yet.** Every published number rests on AI-drafted questions and an LLM judge from the same
-  model family as the agent (the free tier allows only 20 requests a day on stronger models).
+- **No human-graded result yet.** The questions were drafted by an AI assistant (`test2` was then approved by the
+  author), and answers, judge and judge audit all use Claude models.
 - **Small evaluation sets.** Read the intervals, not the point estimates.
-- **Public repositories may be in the model's training data.** `closed_book` measures this; earlier results didn't.
+- **Public repositories may be in the model's training data.** `closed_book` measures this for everything after `test1`.
 - **Mined questions share wording with their sources**, which flatters keyword retrieval.
 - **Indexing is slow on CPU.** Embedding is the bottleneck: a small library takes a few minutes, and httpx with its full
   history took about 20 minutes on a 2015 dual-core laptop the first time (re-indexing reuses cached embeddings).
