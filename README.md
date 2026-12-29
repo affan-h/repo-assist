@@ -351,7 +351,7 @@ the results table does. All evaluation scores are for Claude: other providers ar
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev]" -c constraints.txt
 cd frontend && npm ci && npm run build && cd ..
 
 repo-assist ingest encode/httpx --ref b5addb64f0161ff6bfe94c124ef76f6a1fba5254

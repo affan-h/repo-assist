@@ -15,10 +15,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 
 WORKDIR /app
 # Dependencies first, in their own layer, so code changes don't re-download them.
-COPY pyproject.toml ./
+COPY pyproject.toml constraints.txt ./
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" \
         > /tmp/requirements.txt \
-    && pip install --no-cache-dir --default-timeout=120 --retries 10 -r /tmp/requirements.txt
+    && pip install --no-cache-dir --default-timeout=120 --retries 10 -r /tmp/requirements.txt -c constraints.txt
 COPY README.md LICENSE ./
 COPY src ./src
 RUN pip install --no-cache-dir --no-deps .
