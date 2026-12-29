@@ -37,18 +37,14 @@ It is a small test, run once, and no person has graded the answers yet.
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[GitHub repo] --> B[Code by function<br/>docs, commits, issues, PRs]
-    B --> C[(Keyword index<br/>+ embeddings)]
-    Q[Question] --> D{Mode}
-    D -->|Agent| E[Tool loop: search, read,<br/>grep, trace history]
-    D -->|RAG-Fusion| F[Several searches,<br/>merged by rank]
-    C --> E
-    C --> F
-    E --> G[Citation and quote checks]
-    F --> G
-    G -->|fails| D
-    G -->|passes| H[Answer with links]
+flowchart TD
+    A[GitHub repo<br/>code, docs, issues, PRs] --> B[(Search index<br/>keywords + embeddings)]
+    B --> C{Your question}
+    C -->|Agent| D[Investigates with tools:<br/>search, read, trace history]
+    C -->|RAG-Fusion| E[Runs several searches,<br/>merges them by rank]
+    D --> F[Citations checked;<br/>failures are sent back]
+    E --> F
+    F --> G[Answer with links to sources]
 ```
 
 **Python, Pydantic AI, FastAPI, React, SQLite, tree-sitter, Qdrant (optional).** Search combines BM25 and local
