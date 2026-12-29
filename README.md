@@ -345,13 +345,13 @@ docker compose exec app repo-assist ingest go-chi/chi
 
 `render.yaml` deploys a free demo on Render with four prebuilt repositories and no secrets. Without a key, visitors can
 open saved answers from the evaluation and search the evidence. With their own Claude, OpenAI or Gemini API key they
-can ask anything, answered by the agent or by RAG-Fusion. The saved answers are ones the judge marked fully correct, so they don't show the average quality;
+can ask anything, answered by the agent or by RAG-Fusion. The saved answers are to questions both modes got fully right, so they don't show the average quality;
 the results table does. All evaluation scores are for Claude: other providers are supported but not measured in this version.
 
 Visitors can also add a small public GitHub repository. It gets a light index: code, docs and the last 1,000 commits, with
 keyword search only, because embedding on the free instance's fraction of a CPU would take far too long. The evaluation
 scores don't apply to light indexes. Repositories are limited to 60 MB of history, 3,000 files and 80 MB of files, one is
-indexed at a time, the newest three are kept, and all are lost when the server restarts.
+indexed at a time, the newest three are kept, only the browser that added one can remove it, and all are lost when the server restarts.
 
 `python evals/build_demo_bundle.py out.tar.gz` builds the index archive that `render.yaml` points to.
 
@@ -377,6 +377,7 @@ For frontend development, run `npm run dev` in `frontend/` (it proxies `/api` to
 | `GET` | `/api/repos` | List repositories with status and index stats |
 | `POST` | `/api/repos` | `{"url": "owner/name", "ref": "optional"}`: index in the background (202) |
 | `GET` | `/api/repos/{id}` | Status, current stage, stats |
+| `DELETE` | `/api/repos/{id}` | Remove a repository and its index |
 | `GET` | `/api/repos/{id}/freshness` | Whether upstream has newer commits than the index |
 | `POST` | `/api/repos/{id}/ask` | `{"question": "...", "mode": "agent"}` (or `"rag_fusion"`): JSON answer with citations, quotes, trace and usage |
 | `POST` | `/api/repos/{id}/ask/stream` | Same, as server-sent events: `tool_call`, `tool_result`, `answer`, `done` |

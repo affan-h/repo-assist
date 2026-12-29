@@ -91,6 +91,10 @@ class ExactIndex:
     def discard(self, handle):
         pass
 
+    def forget(self, repo_id):
+        with self._lock:
+            self._cache.pop(repo_id, None)
+
     def _matrix(self, conn: sqlite3.Connection, repo_id: str) -> _Matrix:
         version = tuple(conn.execute(
             "SELECT count(*), coalesce(max(id), 0) FROM chunks WHERE repo_id = ?", (repo_id,)
@@ -165,6 +169,10 @@ class QdrantIndex:
     def discard(self, handle):
         if handle is not None:
             self.client.delete_collection(handle)
+
+    def forget(self, repo_id):
+        if target := self._target(repo_id):
+            self.client.delete_collection(target)  # its alias goes with it
 
     def _ensure(self, conn: sqlite3.Connection, repo_id: str) -> bool:
         """Build a missing collection from SQLite (e.g. a repo indexed before Qdrant was configured)."""

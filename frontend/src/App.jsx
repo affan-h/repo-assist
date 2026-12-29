@@ -6,6 +6,7 @@ import {
   getExamples,
   ingestRepo,
   listRepos,
+  removeRepo,
   loadCredentials,
   searchEvidence,
 } from './api.js';
@@ -122,6 +123,7 @@ export default function App() {
     }));
   }
 
+  const savedAnswers = examples.filter((e) => e.mode === mode);
   // On the public demo the server has no model of its own: a question needs the visitor's key.
   const canAsk = !config?.public || Boolean(credentials);
 
@@ -132,13 +134,15 @@ export default function App() {
   }
 
   function showExample(example) {
-    addTurn(repo.id, {
-      question: example.question,
-      status: 'done',
-      steps: example.trace.map((t, i) => ({ ...t, id: i, done: true })),
-      result: example,
-      saved: true,
-    });
+    addTurn(repo.id, { question: example.question, status: 'done', saved: true });
+  }
+
+  /** A saved question shows the answer of the mode that is selected now, so switching compares them. */
+  function savedTurn(turn) {
+    const example = savedAnswers.find((e) => e.question === turn.question);
+    if (!example) return turn;
+    const steps = example.trace.map((t, i) => ({ ...t, id: i, done: true }));
+    return { ...turn, mode, steps, result: example };
   }
 
   async function search(text) {
@@ -195,6 +199,13 @@ export default function App() {
     return created;
   }
 
+  async function handleRemove(repoId) {
+    await removeRepo(repoId);
+    setTurnsByRepo(({ [repoId]: _, ...others }) => others);
+    if (repoId === selectedId) setSelectedId(null); // refresh picks another
+    await refresh();
+  }
+
   const samples = SAMPLE_QUESTIONS[repo?.name] ?? SAMPLE_QUESTIONS.default;
 
   return (
@@ -204,6 +215,7 @@ export default function App() {
         selectedId={selectedId}
         onSelect={setSelectedId}
         onIngest={handleIngest}
+        onRemove={handleRemove}
         config={config}
         credentials={credentials}
         onCredentials={setCredentials}
@@ -249,15 +261,39 @@ export default function App() {
                   </span>
                 )}
               </div>
+              {turns.length > 0 && !busy && (
+                <button
+                  className="link-button small"
+                  onClick={() => setTurnsByRepo((all) => ({ ...all, [repo.id]: [] }))}
+                >
+                  ← Back to the questions
+                </button>
+              )}
             </header>
+
+            {config && (
+              <fieldset className="modes">
+                <legend className="muted small">
+                  How to answer{canAsk ? '' : ' (saved answers are free; new questions need your AI key)'}
+                </legend>
+                {MODES.map((m) => (
+                  <label key={m.id} className={`mode ${mode === m.id ? 'selected' : ''}`}>
+                    <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} />
+                    <span>
+                      <strong>{m.label}</strong> <span className="muted small">{m.note}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
 
             <section className="conversation">
               {turns.length === 0 && (
                 <div className="samples">
-                  {examples.length > 0 && (
+                  {savedAnswers.length > 0 && (
                     <>
-                      <p className="muted">Saved answers, free to open. No key needed.</p>
-                      {examples.map((e) => (
+                      <p className="muted">Saved answers by {MODES.find((m) => m.id === mode).label}, free to open. Switch the mode above to compare.</p>
+                      {savedAnswers.map((e) => (
                         <button key={e.id} className="sample" onClick={() => showExample(e)}>
                           {e.question}
                         </button>
@@ -277,26 +313,10 @@ export default function App() {
                 </div>
               )}
               {turns.map((t) => (
-                <Turn key={t.id} turn={t} />
+                <Turn key={t.saved ? `${t.id}-${mode}` : t.id} turn={t.saved ? savedTurn(t) : t} />
               ))}
               <div ref={bottomRef} />
             </section>
-
-            {config && (
-              <fieldset className="modes">
-                <legend className="muted small">
-                  How to answer{canAsk ? '' : ' (needs your AI key; without one you get search results)'}
-                </legend>
-                {MODES.map((m) => (
-                  <label key={m.id} className={`mode ${mode === m.id ? 'selected' : ''}`}>
-                    <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} />
-                    <span>
-                      <strong>{m.label}</strong> <span className="muted small">{m.note}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-            )}
 
             <form
               className="composer"

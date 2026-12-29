@@ -110,6 +110,23 @@ def test_failed_repositories_are_dropped_before_working_ones(adding, monkeypatch
     assert {r["id"] for r in adding.get("/api/repos").json()} == {"a", "c", "d"}
 
 
+def test_only_the_visitor_who_added_a_repository_can_remove_it(ingested_repo, adding):
+    token = add(adding, "acme/mine").json()["remove_token"]
+    assert token not in adding.get("/api/repos").text + adding.get("/api/repos/mine").text
+    assert "remove_token" not in adding.post("/api/repos", json={"url": "acme/mine"}).json()  # a second visitor
+    for headers in ({}, {"X-Remove-Token": "guess"}):
+        assert adding.delete("/api/repos/mine", headers=headers).status_code == 403
+        assert adding.delete(f"/api/repos/{ingested_repo}", headers=headers).status_code == 403
+    assert adding.delete(f"/api/repos/{ingested_repo}", headers={"X-Remove-Token": token}).status_code == 403
+    assert adding.delete("/api/repos/mine", headers={"X-Remove-Token": token}).status_code == 204
+    assert adding.get("/api/repos/mine").status_code == 404
+
+
+def test_a_repository_being_indexed_cannot_be_removed(adding):
+    token = add(adding, "acme/busy", status="ingesting").json()["remove_token"]
+    assert adding.delete("/api/repos/busy", headers={"X-Remove-Token": token}).status_code == 409
+
+
 def test_visitors_cannot_replace_a_prebuilt_repository(ingested_repo, adding):
     before = adding.get(f"/api/repos/{ingested_repo}").json()
     assert adding.post("/api/repos", json={"url": "acme/widget", "ref": "other"}).json() == before
@@ -124,7 +141,7 @@ def test_a_failed_visitor_repository_gets_a_plain_message(public, monkeypatch):
     repo_id = api.ingest.register_repo("acme/none")
     api._run_visitor_ingest(repo_id, None)
     repo = public.get(f"/api/repos/{repo_id}").json()
-    assert repo["status"] == "failed" and repo["error"] == "GitHub has no public repository with that name."
+    assert repo["status"] == "failed" and repo["error"] == "Couldn't download it from GitHub. Check the name, and that the repository is public."
 
 
 def test_light_index_needs_no_embedding_model(public, fixture_repo, monkeypatch):

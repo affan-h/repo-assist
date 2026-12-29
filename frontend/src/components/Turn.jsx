@@ -128,10 +128,10 @@ export default function Turn({ turn }) {
     <article className="turn">
       <div className="question">
         {turn.question}
-        {turn.mode === 'rag_fusion' && <span className="mode-tag">RAG-Fusion</span>}
+        {turn.mode && <span className="mode-tag">{turn.mode === 'rag_fusion' ? 'RAG-Fusion' : 'Agent'}</span>}
       </div>
 
-      {turn.saved && (
+      {turn.saved && result && (
         <div className="muted small">Saved answer from the evaluation run ({result.model}), not generated just now.</div>
       )}
 

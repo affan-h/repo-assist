@@ -1,9 +1,44 @@
 import { useState } from 'react';
+import { removeTokens } from '../api.js';
 import ModelPanel from './ModelPanel.jsx';
 
 const STATUS_LABEL = { ready: 'Ready', ingesting: 'Indexing', queued: 'Queued', failed: 'Failed' };
 
-function RepoItem({ repo, selected, onSelect }) {
+/** Removing needs a second click, since the index can take a while to rebuild. */
+function RemoveButton({ repo, onRemove }) {
+  const [state, setState] = useState('idle');
+  const [error, setError] = useState(null);
+  if (state === 'idle') {
+    return (
+      <button className="link-button remove" onClick={() => setState('confirm')} aria-label={`Remove ${repo.owner}/${repo.name}`}>
+        Remove
+      </button>
+    );
+  }
+  return (
+    <span className="remove">
+      <button
+        className="link-button error-text"
+        disabled={state === 'removing'}
+        onClick={() => {
+          setState('removing');
+          onRemove(repo.id).catch((err) => {
+            setError(err.message);
+            setState('confirm');
+          });
+        }}
+      >
+        {state === 'removing' ? 'Removing…' : 'Yes, remove it'}
+      </button>{' '}
+      <button className="link-button" onClick={() => setState('idle')}>
+        Keep
+      </button>
+      {error && <span className="error-text"> {error}</span>}
+    </span>
+  );
+}
+
+function RepoItem({ repo, selected, onSelect, onRemove }) {
   const { stats } = repo;
   const history = ['commit', 'issue', 'pr', 'discussion', 'release'].reduce((n, k) => n + (stats[k] || 0), 0);
   const usable = Object.keys(stats).length > 0;
@@ -36,15 +71,21 @@ function RepoItem({ repo, selected, onSelect }) {
           </span>
         )}
       </button>
+      {onRemove && <RemoveButton repo={repo} onRemove={onRemove} />}
     </li>
   );
 }
 
-export default function Sidebar({ repos, selectedId, onSelect, onIngest, config, credentials, onCredentials }) {
+export default function Sidebar({ repos, selectedId, onSelect, onIngest, onRemove, config, credentials, onCredentials }) {
   const [url, setUrl] = useState('');
   const [ref, setRef] = useState('');
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // On the public demo you can remove only what this browser added.
+  const mine = removeTokens();
+  const canRemove = (r) =>
+    config && !['queued', 'ingesting'].includes(r.status) && (!config.public || (r.added_by_visitor && mine[r.id]));
 
   async function submit(e) {
     e.preventDefault();
@@ -77,7 +118,7 @@ export default function Sidebar({ repos, selectedId, onSelect, onIngest, config,
       ) : (
         <ul className="repo-list">
           {repos.map((r) => (
-            <RepoItem key={r.id} repo={r} selected={r.id === selectedId} onSelect={onSelect} />
+            <RepoItem key={r.id} repo={r} selected={r.id === selectedId} onSelect={onSelect} onRemove={canRemove(r) ? onRemove : null} />
           ))}
         </ul>
       )}
@@ -103,7 +144,7 @@ export default function Sidebar({ repos, selectedId, onSelect, onIngest, config,
         {error && <p className="error-text small">{error}</p>}
         <p className="muted small">
           {config?.public
-            ? 'Any small public GitHub repository, no key needed to search it. Indexes code, docs and recent commits. Other visitors can see it, and it is removed when newer ones are added or the server restarts.'
+            ? 'Any small public GitHub repository, no key needed to search it. Indexes code, docs and recent commits. Other visitors can see it, only you can remove it, and it goes away when newer ones are added or the server restarts.'
             : 'Indexes code, docs, commits, issues, PRs, discussions and releases. Small repos take a few minutes on CPU.'}
         </p>
       </form>

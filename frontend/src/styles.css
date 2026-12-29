@@ -196,9 +196,10 @@ button.secondary {
 }
 button.secondary:disabled { opacity: 0.5; cursor: default; }
 
-.modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 10px 24px 0; border: none; border-top: 1px solid var(--border); }
-.modes + .composer { border-top: none; }
+.modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 10px 24px; border: none; border-bottom: 1px solid var(--border); }
 .modes legend { float: left; width: 100%; padding: 0; }
 .mode { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; cursor: pointer; }
 .mode.selected { border-color: var(--accent); background: var(--accent-soft); }
 .mode-tag { margin-left: 8px; font-size: 0.7rem; font-weight: 600; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.remove { display: inline-block; font-size: 0.78rem; margin: 2px 0 6px 11px; }
+button.remove { color: var(--muted); }

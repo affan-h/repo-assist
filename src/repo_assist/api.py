@@ -3,6 +3,7 @@
     GET  /api/repos                     list repositories
     POST /api/repos                     ingest {url, ref?} in the background (202)
     GET  /api/repos/{id}                status and stats
+    DELETE /api/repos/{id}              remove it (on a public server: only whoever added it, with X-Remove-Token)
     GET  /api/repos/{id}/freshness      is the index behind the branch or tag it was built from?
     POST /api/repos/{id}/ask            answer {question} as JSON
     POST /api/repos/{id}/ask/stream     same, as server-sent events (tool calls live, then the answer)
@@ -46,6 +47,7 @@ from repo_assist.claude_cli import ClaudeCliError, ClaudeCliLimit
 from repo_assist.config import get_settings
 from repo_assist.ingest.git import Limits, parse_repo_url, upstream_sha
 from repo_assist.retry import is_daily_quota
+from repo_assist.vectors import get_index
 from repo_assist.visitor import PROVIDERS, BadCredentials, visitor_model
 
 log = logging.getLogger(__name__)
@@ -215,6 +217,7 @@ def config() -> dict:
 
 
 MAX_VISITOR_REPOS = 3
+_remove_tokens: dict[str, str] = {}  # repo id -> secret given only to the visitor who added it
 _visitor_lock = threading.Lock()
 
 
@@ -243,8 +246,9 @@ def _add_visitor_repo(req: IngestRequest) -> dict:
         ingest.register_repo(req.url, req.ref)
         with store.session() as conn:
             store.update_repo(conn, repo_id, added_by_visitor="1")
+        _remove_tokens[repo_id] = secrets.token_urlsafe(24)
     _ingest_pool.submit(_run_visitor_ingest, repo_id, req.ref)
-    return _repo_or_404(repo_id)
+    return _repo_or_404(repo_id) | {"remove_token": _remove_tokens[repo_id]}
 
 
 def _refuse_if_huge(owner: str, name: str) -> None:
@@ -258,8 +262,24 @@ def _refuse_if_huge(owner: str, name: str) -> None:
         raise HTTPException(400, f"This repository is about {size_mb:,.0f} MB, too large for the demo server.")
 
 
+@app.delete("/api/repos/{repo_id}", status_code=204)
+def remove_repo(repo_id: str, request: Request) -> None:
+    with _visitor_lock:
+        repo = _repo_or_404(repo_id)
+        if get_settings().public:
+            expected, given = _remove_tokens.get(repo_id), request.headers.get("x-remove-token", "")
+            if not expected or not secrets.compare_digest(given.encode(), expected.encode()):
+                raise HTTPException(403, "Only the visitor who added a repository can remove it.")
+        if repo["status"] in ("queued", "ingesting"):
+            raise HTTPException(409, "This repository is still being indexed. Remove it when that finishes.")
+        with store.session() as conn:
+            _forget(conn, repo_id)
+
+
 def _forget(conn, repo_id: str) -> None:
     store.delete_repo(conn, repo_id)
+    get_index().forget(repo_id)
+    _remove_tokens.pop(repo_id, None)
     clone_dir = get_settings().repos_dir / repo_id
     for path in (clone_dir, *clone_dir.parent.glob(f"{repo_id}@*")):
         shutil.rmtree(path, ignore_errors=True)
@@ -273,7 +293,7 @@ def _run_visitor_ingest(repo_id: str, ref: str | None) -> None:
         if isinstance(exc, ValueError):  # too large, or no such ref: written for the visitor
             message = str(exc)
         elif "git clone failed" in str(exc):
-            message = "GitHub has no public repository with that name."
+            message = "Couldn't download it from GitHub. Check the name, and that the repository is public."
         else:
             message = "This repository could not be indexed."
         with store.session() as conn:
@@ -391,4 +411,5 @@ if FRONTEND_DIR.is_dir():
         candidate = FRONTEND_DIR / path
         if path and candidate.is_file() and FRONTEND_DIR in candidate.resolve().parents:
             return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIR / "index.html")
+        # Always check for a new version; the files it loads have a hash in their name.
+        return FileResponse(FRONTEND_DIR / "index.html", headers={"Cache-Control": "no-cache"})
